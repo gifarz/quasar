@@ -125,7 +125,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
         <div className="panel">
           <div className="panel-header">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <KeyRound size={18} color="#e7bd64" />
+              <KeyRound size={18} color="#ffffff" />
               <h2 className="card-title" style={{ marginBottom: 0 }}>
                 Interactive FIPS 204 Signer Lab
               </h2>

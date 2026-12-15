@@ -107,7 +107,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           <div className="panel">
             <div className="panel-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Zap size={18} color="#e7bd64" />
+                <Zap size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
                   Live Channel & Firewall Simulator
                 </h2>
@@ -160,7 +160,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           <div className="panel">
             <div className="panel-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Shield size={18} color="#e7bd64" />
+                <Shield size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
                   Cryptographic Audit Log
                 </h2>

@@ -156,7 +156,7 @@ export const EnergyFibresCanvas: React.FC<{ intensity?: number }> = ({
       const wHero = Math.max(0, 1 - wBrush - wHourglass - wBraid - wIris);
 
       ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = "#0e0904";
+      ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, width, height);
 
       // Compute dynamic focal bloom position across stages
@@ -187,10 +187,10 @@ export const EnergyFibresCanvas: React.FC<{ intensity?: number }> = ({
         focalY,
         bloomRadius
       );
-      focalGrad.addColorStop(0, `rgba(247, 230, 196, ${0.46 * intensity})`);
-      focalGrad.addColorStop(0.22, `rgba(231, 189, 100, ${0.24 * intensity})`);
-      focalGrad.addColorStop(0.55, `rgba(165, 110, 54, ${0.08 * intensity})`);
-      focalGrad.addColorStop(1, "rgba(14, 9, 4, 0)");
+      focalGrad.addColorStop(0, `rgba(255, 255, 255, ${0.42 * intensity})`);
+      focalGrad.addColorStop(0.22, `rgba(220, 224, 232, ${0.2 * intensity})`);
+      focalGrad.addColorStop(0.55, `rgba(140, 145, 158, ${0.07 * intensity})`);
+      focalGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = focalGrad;
       ctx.fillRect(0, 0, width, height);
 
@@ -205,9 +205,9 @@ export const EnergyFibresCanvas: React.FC<{ intensity?: number }> = ({
         const bx = lerp(b.x * width, width * 0.5 + (b.x - 0.5) * width * 0.9, wIris);
         const by = b.y * height;
         const g = ctx.createRadialGradient(bx, by, 0, bx, by, b.r);
-        g.addColorStop(0, `rgba(247, 230, 196, ${b.alpha})`);
-        g.addColorStop(0.5, `rgba(231, 189, 100, ${b.alpha * 0.42})`);
-        g.addColorStop(1, "rgba(165, 110, 54, 0)");
+        g.addColorStop(0, `rgba(255, 255, 255, ${b.alpha})`);
+        g.addColorStop(0.5, `rgba(212, 212, 216, ${b.alpha * 0.42})`);
+        g.addColorStop(1, "rgba(113, 113, 122, 0)");
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(bx, by, b.r, 0, Math.PI * 2);
@@ -303,14 +303,14 @@ export const EnergyFibresCanvas: React.FC<{ intensity?: number }> = ({
 
         const grad = ctx.createLinearGradient(startX, startY, endX, endY);
         if (wHourglass > 0.3 || wBraid > 0.3) {
-          grad.addColorStop(0, `rgba(165, 110, 54, ${s.alpha * 0.5})`);
-          grad.addColorStop(0.5, `rgba(247, 230, 196, ${s.alpha * 1.55})`);
-          grad.addColorStop(1, `rgba(165, 110, 54, ${s.alpha * 0.5})`);
+          grad.addColorStop(0, `rgba(161, 161, 170, ${s.alpha * 0.45})`);
+          grad.addColorStop(0.5, `rgba(255, 255, 255, ${s.alpha * 1.45})`);
+          grad.addColorStop(1, `rgba(161, 161, 170, ${s.alpha * 0.45})`);
         } else {
-          grad.addColorStop(0, `rgba(247, 230, 196, ${s.alpha * 1.6})`);
-          grad.addColorStop(0.38, `rgba(231, 189, 100, ${s.alpha * 1.05})`);
-          grad.addColorStop(0.75, `rgba(165, 110, 54, ${s.alpha * 0.45})`);
-          grad.addColorStop(1, "rgba(14, 9, 4, 0)");
+          grad.addColorStop(0, `rgba(255, 255, 255, ${s.alpha * 1.5})`);
+          grad.addColorStop(0.38, `rgba(212, 212, 216, ${s.alpha * 0.98})`);
+          grad.addColorStop(0.75, `rgba(113, 113, 122, ${s.alpha * 0.42})`);
+          grad.addColorStop(1, "rgba(0, 0, 0, 0)");
         }
 
         ctx.strokeStyle = grad;
@@ -327,7 +327,7 @@ export const EnergyFibresCanvas: React.FC<{ intensity?: number }> = ({
           (pBead.x - 0.5) * width * expand +
           Math.sin(t * 0.5 + pBead.phase) * 12;
         const py = pBead.y * height;
-        ctx.fillStyle = `rgba(247, 230, 196, ${0.32 * pulse * intensity})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.32 * pulse * intensity})`;
         ctx.beginPath();
         ctx.arc(px, py, pBead.r * (1 + wBrush * 0.4), 0, Math.PI * 2);
         ctx.fill();
@@ -337,9 +337,9 @@ export const EnergyFibresCanvas: React.FC<{ intensity?: number }> = ({
       ctx.globalCompositeOperation = "source-over";
       const heroMaskAlpha = 0.84 * wHero + 0.35 * (1 - wHero);
       const leftMask = ctx.createLinearGradient(0, 0, width * 0.6, 0);
-      leftMask.addColorStop(0, `rgba(14, 9, 4, ${heroMaskAlpha})`);
-      leftMask.addColorStop(0.55, `rgba(14, 9, 4, ${heroMaskAlpha * 0.58})`);
-      leftMask.addColorStop(1, "rgba(14, 9, 4, 0)");
+      leftMask.addColorStop(0, `rgba(0, 0, 0, ${heroMaskAlpha})`);
+      leftMask.addColorStop(0.55, `rgba(0, 0, 0, ${heroMaskAlpha * 0.58})`);
+      leftMask.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = leftMask;
       ctx.fillRect(0, 0, width * 0.6, height);
 

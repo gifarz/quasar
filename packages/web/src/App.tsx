@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { rpc } from "@stellar/stellar-sdk";
 import { EnergyFibresCanvas } from "./components/EnergyFibresCanvas";
 import { Navbar, RoutePath } from "./components/Navbar";
+import { QuasarLogo } from "./components/QuasarLogo";
 import { LandingPage } from "./pages/LandingPage";
 import { GuardianPage } from "./pages/GuardianPage";
 import { RoutingPage } from "./pages/RoutingPage";
@@ -98,7 +99,8 @@ export default function App() {
 
         <footer className="footer">
           <div className="container footer-inner">
-            <span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+              <QuasarLogo size={20} />
               Quasar · Post Quantum Smart Treasury on Stellar Protocol 30
             </span>
             <div className="footer-links">

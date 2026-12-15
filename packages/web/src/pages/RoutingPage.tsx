@@ -94,7 +94,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
         <div className="panel">
           <div className="panel-header">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <GitBranch size={18} color="#e7bd64" />
+              <GitBranch size={18} color="#ffffff" />
               <h2 className="card-title" style={{ marginBottom: 0 }}>
                 Live W Address Encoder & Decoder
               </h2>

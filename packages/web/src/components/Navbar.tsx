@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Menu, X } from "lucide-react";
+import { QuasarLogo } from "./QuasarLogo";
 
 export type RoutePath = "/" | "/guardian" | "/routing" | "/agents" | "/proofs";
 
@@ -34,11 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="nav-wrap">
         <nav className="nav-bar" aria-label="Main navigation">
           <button className="brand-btn" onClick={() => go("/")}>
-            <span className="brand-bars" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            <QuasarLogo size={30} />
             <span className="brand-wordmark">Quasar</span>
           </button>
 
@@ -77,7 +74,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       {mobileOpen && (
         <div className="mobile-drawer" role="dialog" aria-label="Navigation menu">
           <div className="mobile-drawer-top">
-            <span className="brand-wordmark">Quasar</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+              <QuasarLogo size={26} />
+              <span className="brand-wordmark">Quasar</span>
+            </span>
             <button
               className="mobile-menu-btn"
               style={{ display: "inline-flex" }}

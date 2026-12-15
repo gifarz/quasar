@@ -61,7 +61,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
           <div className="panel">
             <div className="panel-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Cpu size={18} color="#e7bd64" />
+                <Cpu size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
                   Deployed Testnet Contracts
                 </h2>
@@ -98,7 +98,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
           <div className="panel">
             <div className="panel-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <CheckCircle2 size={18} color="#e7bd64" />
+                <CheckCircle2 size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
                   Verified On Chain Transactions
                 </h2>
@@ -131,7 +131,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
         <div className="panel" style={{ marginTop: 24 }}>
           <div className="panel-header">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Terminal size={18} color="#e7bd64" />
+              <Terminal size={18} color="#ffffff" />
               <h2 className="card-title" style={{ marginBottom: 0 }}>
                 Verify Locally In Four Commands
               </h2>
