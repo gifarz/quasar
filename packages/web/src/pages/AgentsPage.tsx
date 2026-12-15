@@ -1,87 +1,141 @@
 import React, { useState } from "react";
-import { Keypair } from "@stellar/stellar-sdk";
-import { ArrowLeft, ExternalLink, Plus, Shield, ShieldAlert, Zap } from "lucide-react";
+import { Keypair, Networks } from "@stellar/stellar-sdk";
+import {
+  ArrowLeft,
+  ExternalLink,
+  Plus,
+  Shield,
+  ShieldAlert,
+  Zap,
+} from "lucide-react";
 import { RoutePath } from "../components/Navbar";
+import { LiveVaultBar } from "../components/LiveVaultBar";
+import { useSandbox } from "../context/SandboxContext";
+import { DeploymentManifest } from "./ProofsPage";
+import { signChannelCommitment } from "../../../../packages/sdk/src/index";
 
 const EXPLORER = "https://stellar.expert/explorer/testnet";
 
 interface AgentsPageProps {
   onNavigate: (route: RoutePath) => void;
-  channelCloseTxHash?: string;
-  killSwitchTxHash?: string;
-}
-
-function toHex(bytes: Uint8Array, limit = 12): string {
-  return (
-    Array.from(bytes.subarray(0, limit))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("") + `... (${bytes.length}B)`
-  );
+  deployment: DeploymentManifest | null;
 }
 
 export const AgentsPage: React.FC<AgentsPageProps> = ({
   onNavigate,
-  channelCloseTxHash,
-  killSwitchTxHash,
+  deployment,
 }) => {
-  const [agentKp] = useState(() => Keypair.random());
-  const [revoked, setRevoked] = useState(false);
-  const [vouchers, setVouchers] = useState<
-    { n: number; cumulativeXlm: string; sigHex: string }[]
-  >([]);
-  const [streamMs, setStreamMs] = useState<number | null>(null);
+  const {
+    session,
+    busyStep,
+    openLiveChannelOnChain,
+    buyMppApiBatch,
+    closeLiveChannelOnChain,
+    testRogueFirewallOnChain,
+    toggleKillSwitchOnChain,
+  } = useSandbox();
+
+  const [demoAgent] = useState(() => Keypair.random());
   const [log, setLog] = useState<string[]>([
-    "Active grant: XLM only, max 10 XLM per tx, 20 XLM per hour, allowlisted vendor and channel.",
+    "Ready: test the live /api/mpp HTTP 402 Payment Required server immediately, or deploy a live Testnet vault above to run full on-chain escrow, streaming, settlement, rogue rejection, and kill switch transactions.",
   ]);
 
-  function handleStream() {
-    if (revoked) {
-      setLog((prev) => [
-        "BLOCKED [UnknownAgent]: Session was revoked by the Operator kill switch.",
-        ...prev,
-      ]);
-      return;
-    }
-    const t0 = performance.now();
-    const samples: { n: number; cumulativeXlm: string; sigHex: string }[] = [];
-    for (let i = 1; i <= 25; i++) {
-      const msg = new TextEncoder().encode(
-        `quasar-channel-v1:ch0:voucher:${i}:amount:${i * 1_000_000}`
+  // Direct HTTP 402 MPP test against our serverless `/api/mpp` endpoint (works even without deploying a vault!)
+  async function handleInstantHttp402Test() {
+    try {
+      const chContract =
+        session?.channelContractId ||
+        deployment?.contracts.quasarChannel ||
+        "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+
+      // 1. Unauthenticated call -> real HTTP 402 Payment Required
+      const res402 = await fetch(
+        `/api/mpp?channelContract=${encodeURIComponent(chContract)}`
       );
-      const sig = agentKp.sign(Buffer.from(msg));
-      if (i === 1 || i === 10 || i === 25) {
-        samples.push({
-          n: i,
-          cumulativeXlm: (i * 0.1).toFixed(1),
-          sigHex: toHex(new Uint8Array(sig)),
+      const wwwAuth = res402.headers.get("WWW-Authenticate") || "";
+
+      // 2. Stream 5 real network-bound quasar-channel-v2 vouchers to `/api/mpp`
+      const pubHex = Buffer.from(demoAgent.rawPublicKey()).toString("hex");
+      const lines: string[] = [
+        `[1] GET /api/mpp -> HTTP ${res402.status} Payment Required`,
+        `    WWW-Authenticate: ${wwwAuth}`,
+      ];
+
+      for (let i = 1; i <= 5; i++) {
+        const cumulative = BigInt(i) * 1_000_000n;
+        const sig = signChannelCommitment(
+          chContract,
+          0n,
+          cumulative,
+          demoAgent,
+          Networks.TESTNET
+        );
+        const sigHex = Buffer.from(sig).toString("hex");
+        const paid = await fetch("/api/mpp", {
+          headers: {
+            Authorization: `Payment channelContract="${chContract}", channelId="0", cumulative="${cumulative}", publicKey="${pubHex}", signature="${sigHex}"`,
+          },
         });
+        const json = await paid.json();
+        lines.push(
+          `[${i + 1}] HTTP ${paid.status} OK (${json.receipt.verifyMs} ms) · Cumulative ${json.receipt.cumulativeXlm} XLM · Entropy ${json.data.quantumEntropy256}`
+        );
       }
+      setLog((prev) => [lines.join("\n"), ...prev]);
+    } catch (err) {
+      setLog((prev) => [`HTTP 402 error: ${String(err)}`, ...prev]);
     }
-    setStreamMs(+(performance.now() - t0).toFixed(2));
-    setVouchers(samples);
+  }
+
+  async function handleOpenChannel() {
+    const res = await openLiveChannelOnChain();
     setLog((prev) => [
-      "STREAMED 25 off chain Ed25519 commitments (2.5 XLM total). Ready for 1 closing tx with 2.5 XLM refunded.",
+      `ON-CHAIN CHANNEL #${res.channelId} OPENED (5.0 XLM escrowed)\nTx: ${res.txHash}`,
       ...prev,
     ]);
   }
 
-  function handleRogue() {
+  async function handleBuyLiveMpp() {
+    const res = await buyMppApiBatch(5);
+    const details = res.responses
+      .map(
+        (r) =>
+          `  Call #${r.seq} (${r.cumulativeXlm} XLM, verified in ${r.verifyMs} ms) -> entropy ${r.entropy}`
+      )
+      .join("\n");
     setLog((prev) => [
-      "BLOCKED ON CHAIN [RecipientNotAllowed]: Agent tried sending 1.0 XLM to an unapproved address.",
+      `LIVE HTTP 402 MPP STREAM (/api/mpp):\n  Challenge: ${res.challengeHeader}\n${details}`,
       ...prev,
     ]);
   }
 
-  function handleKillSwitch() {
-    const next = !revoked;
-    setRevoked(next);
+  async function handleCloseChannel() {
+    const res = await closeLiveChannelOnChain();
     setLog((prev) => [
-      next
-        ? "OPERATOR KILL SWITCH: revoke_agent executed. Agent session key is immediately invalid."
-        : "GUARDIAN RE-GRANT: ML-DSA-65 Guardian issued a fresh scoped agent session.",
+      `ON-CHAIN CHANNEL SETTLED & CLOSED:\n  Paid to API Provider: ${res.paidXlm} XLM · Refunded to Vault: ${res.refundedXlm} XLM\n  Tx: ${res.txHash}`,
       ...prev,
     ]);
   }
+
+  async function handleRogueOnChain() {
+    const rejection = await testRogueFirewallOnChain();
+    setLog((prev) => [rejection, ...prev]);
+  }
+
+  async function handleKillSwitchOnChain() {
+    const wasGranted = session?.agentGranted;
+    const hash = await toggleKillSwitchOnChain();
+    setLog((prev) => [
+      wasGranted
+        ? `ON-CHAIN OPERATOR KILL SWITCH EXECUTED (revoke_agent)\n  Tx: ${hash}`
+        : `ON-CHAIN GUARDIAN RE-GRANT EXECUTED (ML-DSA-65)\n  Tx: ${hash}`,
+      ...prev,
+    ]);
+  }
+
+  const pct = session
+    ? Math.min(100, Number((session.channelCumulative * 100n) / 50_000_000n))
+    : 0;
 
   return (
     <main id="main-content" className="page-wrap">
@@ -93,15 +147,18 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
         <div className="page-header">
           <div className="eyebrow">
             <span className="eyebrow-ring" />
-            Scoped Spend Firewall & Payment Channels
+            HTTP 402 MPP Server · Spend Firewall · Payment Channels
           </div>
-          <h1 className="page-heading">AI Agents & Off Chain Streaming</h1>
+          <h1 className="page-heading">AI Agents & HTTP 402 Streaming</h1>
           <p className="lead">
-            Give autonomous software a strict spending card instead of full
-            wallet access. Agents stream dozens of API micropayments off chain
-            and settle once, while Operators keep a 1 click kill switch.
+            Autonomous agents negotiate real HTTP <code>402 Payment Required</code>{" "}
+            challenges against <code>/api/mpp</code>, stream network-bound
+            Ed25519 vouchers off-chain in milliseconds, and settle on Stellar
+            Testnet in one transaction.
           </p>
         </div>
+
+        <LiveVaultBar deployment={deployment} />
 
         <div className="grid-2">
           <div className="panel">
@@ -109,50 +166,112 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Zap size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Live Channel & Firewall Simulator
+                  HTTP 402 MPP & On-Chain Channel Controls
                 </h2>
               </div>
-              <span className={`badge ${revoked ? "red" : "green"}`}>
-                {revoked ? "REVOKED" : "ACTIVE GRANT"}
+              <span
+                className={`badge ${
+                  session ? (session.agentGranted ? "green" : "red") : ""
+                }`}
+              >
+                {session
+                  ? session.activeChannelId !== null
+                    ? `CHANNEL #${session.activeChannelId}`
+                    : session.agentGranted
+                    ? "GRANT ACTIVE"
+                    : "REVOKED"
+                  : "SERVER LIVE"}
               </span>
             </div>
 
             <p className="body-text">
-              Session key{" "}
-              <code className="mono">
-                {agentKp.publicKey().slice(0, 8)}...{agentKp.publicKey().slice(-6)}
-              </code>{" "}
-              escrows 5.0 XLM into QuasarChannel and signs real cumulative
-              Ed25519 commitments with zero ledger wait per call.
+              Test the live serverless <code>/api/mpp</code> HTTP 402 endpoint
+              instantly, or run the complete 3-step on-chain channel lifecycle
+              with your deployed Testnet vault.
             </p>
 
             <div className="progress-track">
-              <div
-                className="progress-fill"
-                style={{ width: vouchers.length ? "50%" : "0%" }}
-              />
+              <div className="progress-fill" style={{ width: `${pct}%` }} />
             </div>
 
             <p className="mono" style={{ color: "var(--muted)" }}>
-              Escrow: 5.0 XLM · Streamed:{" "}
-              {vouchers.length ? "2.5 XLM (25 calls)" : "0.0 XLM"} · Refundable:{" "}
-              {vouchers.length ? "2.5 XLM" : "5.0 XLM"}
-              {streamMs !== null ? ` · ${streamMs} ms` : ""}
+              {session && session.activeChannelId !== null
+                ? `Channel #${session.activeChannelId} · Streamed ${(
+                    Number(session.channelCumulative) / 1e7
+                  ).toFixed(2)} / 5.00 XLM · Refundable ${(
+                    Number(50_000_000n - session.channelCumulative) / 1e7
+                  ).toFixed(2)} XLM`
+                : "No active open channel yet (escrow is 5.00 XLM when opened)."}
             </p>
 
-            <div className="cta-row" style={{ marginTop: 20 }}>
-              <button className="btn-primary-pill" onClick={handleStream}>
-                Stream 25 Vouchers
+            <div className="cta-row" style={{ marginTop: 18 }}>
+              <button
+                className="btn-primary-pill"
+                disabled={Boolean(busyStep)}
+                onClick={() => handleInstantHttp402Test()}
+              >
+                Test Live /api/mpp (HTTP 402)
                 <span className="btn-plus-disc" aria-hidden="true">
                   <Plus size={15} strokeWidth={2.5} />
                 </span>
               </button>
-              <button className="btn-glass-pill" onClick={handleRogue}>
-                Test Rogue Transfer
+
+              <button
+                className="btn-glass-pill"
+                disabled={
+                  !session ||
+                  !session.agentGranted ||
+                  session.activeChannelId !== null ||
+                  Boolean(busyStep)
+                }
+                onClick={() => handleOpenChannel().catch(() => {})}
+              >
+                1. Open 5 XLM Channel On-Chain
               </button>
-              <button className="btn-danger-pill" onClick={handleKillSwitch}>
+
+              <button
+                className="btn-glass-pill"
+                disabled={
+                  !session ||
+                  session.activeChannelId === null ||
+                  !session.agentGranted ||
+                  Boolean(busyStep)
+                }
+                onClick={() => handleBuyLiveMpp().catch(() => {})}
+              >
+                2. Stream 5 Paid API Calls
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={
+                  !session ||
+                  session.activeChannelId === null ||
+                  !session.lastChannelSig ||
+                  Boolean(busyStep)
+                }
+                onClick={() => handleCloseChannel().catch(() => {})}
+              >
+                3. Settle & Close On-Chain
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() => handleRogueOnChain().catch(() => {})}
+              >
+                Test Live On-Chain Rogue Block
+              </button>
+
+              <button
+                className="btn-danger-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() => handleKillSwitchOnChain().catch(() => {})}
+              >
                 <ShieldAlert size={15} />
-                {revoked ? "Re-Grant Session" : "Operator Kill Switch"}
+                {session && !session.agentGranted
+                  ? "Re-Grant Session On-Chain"
+                  : "Execute On-Chain Kill Switch"}
               </button>
             </div>
           </div>
@@ -162,51 +281,45 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Shield size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Cryptographic Audit Log
+                  Live MPP & Soroban RPC Audit Log
                 </h2>
               </div>
-              <span className="badge">Real Ed25519 Signatures</span>
+              <span className="badge">quasar-channel-v2</span>
             </div>
 
-            <div className="codebox">
-              {log.join("\n\n")}
-              {vouchers.length > 0 &&
-                "\n\n--- Signed Cumulative Vouchers ---\n" +
-                  vouchers
-                    .map(
-                      (v) =>
-                        `Voucher #${v.n} (${v.cumulativeXlm} XLM): ${v.sigHex}`
-                    )
-                    .join("\n")}
+            <div className="codebox" style={{ maxHeight: 380, overflowY: "auto" }}>
+              {log.join("\n\n────────────────────────────────────────\n\n")}
             </div>
 
-            {(channelCloseTxHash || killSwitchTxHash) && (
+            {deployment && (
               <div className="kv-list">
-                {channelCloseTxHash && (
+                {deployment.transactions.channelClose && (
                   <div className="kv">
                     <span className="kv-label">Verified Channel Close Tx</span>
                     <a
                       className="explorer-link"
-                      href={`${EXPLORER}/tx/${channelCloseTxHash}`}
+                      href={`${EXPLORER}/tx/${deployment.transactions.channelClose}`}
                       target="_blank"
                       rel="noreferrer"
                     >
-                      {channelCloseTxHash.slice(0, 10)}...
-                      {channelCloseTxHash.slice(-6)} <ExternalLink size={13} />
+                      {deployment.transactions.channelClose.slice(0, 10)}...
+                      {deployment.transactions.channelClose.slice(-6)}{" "}
+                      <ExternalLink size={13} />
                     </a>
                   </div>
                 )}
-                {killSwitchTxHash && (
+                {deployment.transactions.operatorKillSwitch && (
                   <div className="kv">
                     <span className="kv-label">Verified Kill Switch Tx</span>
                     <a
                       className="explorer-link"
-                      href={`${EXPLORER}/tx/${killSwitchTxHash}`}
+                      href={`${EXPLORER}/tx/${deployment.transactions.operatorKillSwitch}`}
                       target="_blank"
                       rel="noreferrer"
                     >
-                      {killSwitchTxHash.slice(0, 10)}...
-                      {killSwitchTxHash.slice(-6)} <ExternalLink size={13} />
+                      {deployment.transactions.operatorKillSwitch.slice(0, 10)}
+                      ...{deployment.transactions.operatorKillSwitch.slice(-6)}{" "}
+                      <ExternalLink size={13} />
                     </a>
                   </div>
                 )}

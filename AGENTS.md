@@ -9,7 +9,7 @@ This repository contains **Quasar**, a post-quantum (ML-DSA-65) smart treasury a
 
 ## Quick Verification Commands
 
-1. **Run all Soroban contract unit tests** (verifies CAP-0087 ML-DSA-65, WebAuthn secp256r1 passkeys, Operator limits, CAP-0084 `W...` muxed contracts, Agent firewall, and QuasarChannel streaming/refund):
+1. **Run all Soroban contract unit, regression & `proptest` fuzz tests** (`15 / 15` passing — verifies CAP-0087 ML-DSA-65, WebAuthn secp256r1 passkeys, Protocol 27 `delegate_auth`, Operator limits, CAP-0084 `W...` muxed contracts, channel smuggling prevention, cross-network replay protection, and 304 randomized property-fuzz cases):
    ```bash
    cargo test --workspace
    ```
@@ -28,13 +28,13 @@ This repository contains **Quasar**, a post-quantum (ML-DSA-65) smart treasury a
    npm run typecheck
    ```
 
-4. **Run the live Stellar Testnet end-to-end proof** (deploys fresh contracts, funds via Friendbot, executes ML-DSA-65 Guardian admin txs, CAP-0084 `W...` muxed payment, firewall rejection, 25-voucher off-chain channel stream + close, and Operator kill switch):
+4. **Run the live Stellar Testnet end-to-end proof** (deploys fresh v2 contracts, funds via Friendbot, executes ML-DSA-65 Guardian admin txs, WebAuthn Passkey payment, Protocol 27 Delegated Auth payment, CAP-0084 `W...` muxed payment + on-chain `to_muxed_id` SAC event reconciliation, firewall rejection, 25-voucher network-bound channel stream + close, and Operator kill switch):
    ```bash
    npm run demo
    ```
    Writes public contract IDs and verified transaction hashes (zero secrets) to `deployments/testnet.json` and `packages/web/public/testnet.json`.
 
-5. **Run the Web Dashboard**:
+5. **Run the Live Web App + HTTP 402 MPP Server (`/api/mpp`)**:
    ```bash
    npm run web
    ```

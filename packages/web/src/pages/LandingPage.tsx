@@ -86,15 +86,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="proof-strip">
               <div className="proof-stat">
                 <strong>ML-DSA-65</strong>
-                <span>NIST post quantum root</span>
+                <span>CAP-0087 + Passkeys + P27</span>
               </div>
               <div className="proof-stat">
-                <strong>9 / 9</strong>
-                <span>Soroban tests passing</span>
+                <strong>15 / 15</strong>
+                <span>Unit + proptest fuzz tests</span>
               </div>
               <div className="proof-stat">
-                <strong>8 Txs</strong>
+                <strong>12 Txs</strong>
                 <span>Verified on Testnet</span>
+              </div>
+              <div className="proof-stat">
+                <strong>HTTP 402</strong>
+                <span>Live /api/mpp server</span>
               </div>
               <div className="proof-stat">
                 <strong>{ledger ? `#${ledger.toLocaleString()}` : "Bell P30"}</strong>

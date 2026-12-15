@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "test:contracts": "cargo test --workspace",
+    "test:mpp": "npx tsx scripts/verify-mpp.ts",
     "build:contracts": "stellar contract build --optimize",
     "demo": "npx tsx scripts/demo-e2e.ts",
     "web": "npm --workspace @quasar/web run dev",

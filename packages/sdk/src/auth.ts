@@ -1,6 +1,7 @@
 import {
   Keypair,
   authorizeEntry,
+  buildWithDelegatesEntry,
   nativeToScVal,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -10,6 +11,7 @@ export type QuasarSignerInput =
   | { kind: "guardian"; secretKey: Uint8Array }
   | { kind: "operator"; keypair: Keypair }
   | { kind: "agent"; keypair: Keypair }
+  | { kind: "delegated"; address: string; keypair: Keypair }
   | {
       kind: "passkey";
       keyId: Uint8Array;
@@ -73,6 +75,33 @@ export async function signQuasarAuthEntry(
 ): Promise<xdr.SorobanAuthorizationEntry> {
   if (entry.credentials.type === "sorobanCredentialsSourceAccount") {
     return entry;
+  }
+
+  // Protocol 27 native delegated auth (`SOROBAN_CREDENTIALS_ADDRESS_WITH_DELEGATES`)
+  const delegatedSigners = signers.filter(
+    (s): s is Extract<QuasarSignerInput, { kind: "delegated" }> =>
+      s.kind === "delegated"
+  );
+  if (delegatedSigners.length > 0) {
+    const sorted = [...delegatedSigners].sort((a, b) =>
+      a.address.localeCompare(b.address)
+    );
+    let wrapped = buildWithDelegatesEntry({
+      entry,
+      validUntilLedgerSeq,
+      delegates: sorted.map((d) => ({ address: d.address })),
+      signature: xdr.ScVal.scvVec([]),
+    });
+    for (const d of sorted) {
+      wrapped = await authorizeEntry(
+        wrapped,
+        d.keypair,
+        validUntilLedgerSeq,
+        networkPassphrase,
+        d.address
+      );
+    }
+    return wrapped;
   }
 
   return authorizeEntry(

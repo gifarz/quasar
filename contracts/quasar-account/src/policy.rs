@@ -27,7 +27,13 @@ pub enum Action {
     Transfer { token: Address, to: Address, amount: i128 },
     /// `channel.open(self, payee, token, commitment_key, deposit, ttl_secs)` on
     /// the registered channel contract.
-    ChannelOpen { payee: Address, token: Address, commitment_key: BytesN<32>, ttl_secs: u64 },
+    ChannelOpen {
+        payee: Address,
+        token: Address,
+        commitment_key: BytesN<32>,
+        deposit: i128,
+        ttl_secs: u64,
+    },
     /// Anything else (other contract calls, contract deployment, approvals...).
     External,
 }
@@ -61,22 +67,41 @@ pub fn charge(
     Ok(())
 }
 
-/// Verifies every attached signature. Any invalid signature fails the whole
-/// authorization (cryptographic failures trap inside the host).
+/// Verifies every attached signature and any Protocol 27 delegated signers.
+/// Any invalid signature fails the whole authorization.
 pub fn authenticate(
     env: &Env,
     payload: &Hash<32>,
     signatures: &Vec<Signer>,
 ) -> Result<Roles, QuasarError> {
     let n = signatures.len();
-    if n == 0 {
-        return Err(QuasarError::NoSignatures);
-    }
     if n > MAX_SIGNATURES {
         return Err(QuasarError::TooManySignatures);
     }
-    let message = Bytes::from_array(env, &payload.to_array());
     let mut roles = Roles::default();
+
+    // Protocol 27 delegated auth (`SorobanCredentials::AddressWithDelegates`)
+    // passes an empty top-level `Vec<Signer>` and attaches delegated addresses
+    // at the credentials layer.
+    if n == 0 {
+        let delegates = env.custom_account().get_delegated_signers();
+        if delegates.is_empty() {
+            return Err(QuasarError::NoSignatures);
+        }
+        if delegates.len() > MAX_SIGNATURES {
+            return Err(QuasarError::TooManySignatures);
+        }
+        for d in delegates.iter() {
+            if !storage::is_delegate(env, &d) {
+                return Err(QuasarError::UnknownDelegate);
+            }
+            env.custom_account().delegate_auth(&d);
+            roles.operator = true;
+        }
+        return Ok(roles);
+    }
+
+    let message = Bytes::from_array(env, &payload.to_array());
 
     for s in signatures.iter() {
         match s {
@@ -108,8 +133,8 @@ pub fn authenticate(
                 roles.operator = true;
             }
             Signer::Agent(sig) => {
-                // Agent keys are never combined with other signers: a grant is
-                // a sandbox, not a co-signer.
+                // Agent keys are never combined with other signers:
+                // a grant is a sandbox, not a co-signer.
                 if n != 1 {
                     return Err(QuasarError::MixedAgentSignature);
                 }
@@ -161,11 +186,16 @@ pub fn classify(env: &Env, ctx: &Context, channel: &Option<Address>) -> Result<A
         if funder != me {
             return Ok(Action::External);
         }
+        let deposit = i128::try_from_val(env, &c.args.get_unchecked(4)).or_else(malformed)?;
+        if deposit <= 0 {
+            return Err(QuasarError::InvalidAmount);
+        }
         return Ok(Action::ChannelOpen {
             payee: Address::try_from_val(env, &c.args.get_unchecked(1)).or_else(malformed)?,
             token: Address::try_from_val(env, &c.args.get_unchecked(2)).or_else(malformed)?,
             commitment_key: BytesN::<32>::try_from_val(env, &c.args.get_unchecked(3))
                 .or_else(malformed)?,
+            deposit,
             ttl_secs: u64::try_from_val(env, &c.args.get_unchecked(5)).or_else(malformed)?,
         });
     }
@@ -230,12 +260,8 @@ fn authorize_agent(
         return Err(QuasarError::AgentExpired);
     }
 
-    let mut opens_channel = false;
-    for ctx in contexts.iter() {
-        if let Action::ChannelOpen { .. } = classify(env, &ctx, channel)? {
-            opens_channel = true;
-        }
-    }
+    let mut expected_channel_deposit: i128 = 0;
+    let mut actual_channel_transfer: i128 = 0;
 
     for ctx in contexts.iter() {
         match classify(env, &ctx, channel)? {
@@ -247,13 +273,16 @@ fn authorize_agent(
                     return Err(QuasarError::AgentContextNotAllowed);
                 }
                 let to_channel = channel.as_ref() == Some(&to);
-                let allowed = if to_channel { opens_channel } else { grant.recipients.contains(&to) };
-                if !allowed {
+                if to_channel {
+                    actual_channel_transfer = actual_channel_transfer
+                        .checked_add(amount)
+                        .ok_or(QuasarError::LimitExceeded)?;
+                } else if !grant.recipients.contains(&to) {
                     return Err(QuasarError::RecipientNotAllowed);
                 }
                 charge(&mut session.window, &grant.limit, amount, now)?;
             }
-            Action::ChannelOpen { payee, token, commitment_key, ttl_secs } => {
+            Action::ChannelOpen { payee, token, commitment_key, deposit, ttl_secs } => {
                 if token != grant.token || commitment_key != *key {
                     return Err(QuasarError::AgentContextNotAllowed);
                 }
@@ -264,8 +293,15 @@ fn authorize_agent(
                 if now.saturating_add(ttl_secs) > grant.expires_at {
                     return Err(QuasarError::AgentContextNotAllowed);
                 }
+                expected_channel_deposit = expected_channel_deposit
+                    .checked_add(deposit)
+                    .ok_or(QuasarError::LimitExceeded)?;
             }
         }
+    }
+    // Prevent untracked raw transfers to the channel contract address.
+    if actual_channel_transfer != expected_channel_deposit {
+        return Err(QuasarError::RecipientNotAllowed);
     }
     storage::set_agent(env, key, &session);
     Ok(())

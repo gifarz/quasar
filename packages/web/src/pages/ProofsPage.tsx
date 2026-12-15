@@ -8,6 +8,10 @@ export interface DeploymentManifest {
   network: string;
   rpcUrl: string;
   deployedAt: string;
+  wasmHashes?: {
+    quasarAccount: string;
+    quasarChannel: string;
+  };
   contracts: {
     quasarAccount: string;
     quasarChannel: string;
@@ -18,6 +22,8 @@ export interface DeploymentManifest {
     invoice42: string;
     baseContract: string;
     virtualId: string;
+    reconciledLedger?: number;
+    reconciledAmountStroops?: string;
   };
   transactions: Record<string, string>;
 }
@@ -103,7 +109,9 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
                   Verified On Chain Transactions
                 </h2>
               </div>
-              <span className="badge">8 Proofs</span>
+              <span className="badge">
+                {deployment ? `${Object.keys(deployment.transactions).length} Proofs` : "12 Proofs"}
+              </span>
             </div>
 
             {deployment ? (
@@ -138,16 +146,16 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
             </div>
             <span className="badge">Apache 2.0</span>
           </div>
-          <div className="codebox">{`# 1. Run all 9 Soroban contract unit tests (ML-DSA-65, Passkey, W-muxed, Channel)
+          <div className="codebox">{`# 1. Run all 15 Soroban unit, security regression & proptest fuzz tests
 cargo test --workspace
 
 # 2. Build optimized Protocol 30 WASM binaries
 stellar contract build --optimize
 
-# 3. Deploy fresh contracts and run all 7 live Testnet proofs
+# 3. Deploy fresh contracts and run all 9 live Testnet proofs (12 txs)
 npm install && npm run demo
 
-# 4. Launch this web app locally
+# 4. Launch web app + local HTTP 402 MPP server (/api/mpp)
 npm run web`}</div>
         </div>
       </div>

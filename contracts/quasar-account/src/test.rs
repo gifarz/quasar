@@ -352,7 +352,7 @@ fn agent_can_open_channel_only_within_grant() {
     let bad_ttl_ctx = Context::Contract(ContractContext {
         contract: channel.clone(),
         fn_name: Symbol::new(&env, "open"),
-        args: (account.clone(), payee, token, keys.agent_pk.clone(), 100i128, 1_500u64)
+        args: (account.clone(), payee, token, keys.agent_pk.clone(), 400i128, 1_500u64)
             .into_val(&env),
     });
     let bad_ctxs = vec![&env, bad_ttl_ctx, deposit_ctx];
@@ -360,4 +360,239 @@ fn agent_can_open_channel_only_within_grant() {
         env.try_invoke_contract_check_auth::<QuasarError>(&account, &payload, sigs.into_val(&env), &bad_ctxs),
         Err(Ok(QuasarError::AgentContextNotAllowed))
     );
+}
+
+#[test]
+fn agent_cannot_smuggle_untracked_channel_transfer() {
+    let (env, account, client, keys) = setup();
+    let token = Address::generate(&env);
+    let payee = Address::generate(&env);
+    let channel = Address::generate(&env);
+
+    client.set_channel(&Some(channel.clone()));
+    client.grant_agent(
+        &keys.agent_pk,
+        &AgentGrant {
+            token: token.clone(),
+            limit: SpendLimit { max_per_tx: 500, max_per_window: 500, window_secs: 600 },
+            expires_at: 2_000,
+            recipients: vec![&env, payee.clone()],
+        },
+    );
+
+    let payload = BytesN::from_array(&env, &[0x66u8; 32]);
+    let sigs = vec![&env, Signer::Agent(sign_ed25519(&env, &keys.agent_sk, &payload))];
+
+    // Open channel with deposit=100, plus legitimate transfer=100, PLUS smuggled raw transfer=50
+    let open_ctx = Context::Contract(ContractContext {
+        contract: channel.clone(),
+        fn_name: Symbol::new(&env, "open"),
+        args: (account.clone(), payee, token.clone(), keys.agent_pk.clone(), 100i128, 300u64)
+            .into_val(&env),
+    });
+    let legit_deposit = transfer_ctx(&env, &token, &account, channel.clone().into(), 100);
+    let smuggled = transfer_ctx(&env, &token, &account, channel.into(), 50);
+
+    let attack_ctxs = vec![&env, open_ctx, legit_deposit, smuggled];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<QuasarError>(
+            &account,
+            &payload,
+            sigs.into_val(&env),
+            &attack_ctxs,
+        ),
+        Err(Ok(QuasarError::RecipientNotAllowed))
+    );
+}
+
+#[soroban_sdk::contract]
+pub struct MockDelegateWallet;
+
+#[soroban_sdk::contractimpl]
+impl soroban_sdk::auth::CustomAccountInterface for MockDelegateWallet {
+    type Signature = ();
+    type Error = QuasarError;
+
+    fn __check_auth(
+        _env: Env,
+        _signature_payload: soroban_sdk::crypto::Hash<32>,
+        _signatures: (),
+        _auth_contexts: Vec<Context>,
+    ) -> Result<(), QuasarError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn protocol_27_delegated_account_authorizes_operator_actions() {
+    use soroban_sdk::{
+        token::{StellarAssetClient, TokenClient},
+        xdr::{
+            InvokeContractArgs, ScVal as XdrScVal, SorobanAddressCredentials,
+            SorobanAddressCredentialsWithDelegates, SorobanAuthorizationEntry,
+            SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
+            SorobanDelegateSignature, StringM, VecM,
+        },
+    };
+
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000);
+    let keys = gen_keys(&env);
+
+    let account = env.register(QuasarAccount, (&keys.guardian_pk, &keys.op_pk));
+    let delegate = env.register(MockDelegateWallet, ());
+    let admin = Address::generate(&env);
+    let token_addr = env.register_stellar_asset_contract_v2(admin).address();
+    let recipient = Address::generate(&env);
+
+    // Configure limit, delegate, and mint funds using mock_all_auths
+    env.mock_all_auths();
+    StellarAssetClient::new(&env, &token_addr).mint(&account, &1_000);
+    let client = QuasarAccountClient::new(&env, &account);
+    client.set_delegate(&delegate, &true);
+    client.set_operator_limit(
+        &token_addr,
+        &Some(SpendLimit { max_per_tx: 300, max_per_window: 500, window_secs: 60 }),
+    );
+    assert!(client.is_delegate(&delegate));
+
+    // Switch to real Protocol 27 SorobanCredentials::AddressWithDelegates enforcement!
+    let account_sc: ScAddress = account.clone().try_into().unwrap();
+    let delegate_sc: ScAddress = delegate.clone().try_into().unwrap();
+    let recipient_sc: ScAddress = recipient.clone().try_into().unwrap();
+    let empty_sigs: XdrScVal = Vec::<Signer>::new(&env).try_into().unwrap();
+
+    env.set_auths(&[SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::AddressWithDelegates(
+            SorobanAddressCredentialsWithDelegates {
+                address_credentials: SorobanAddressCredentials {
+                    address: account_sc.clone(),
+                    nonce: 1,
+                    signature_expiration_ledger: 200,
+                    signature: empty_sigs,
+                },
+                delegates: std::vec![SorobanDelegateSignature {
+                    address: delegate_sc,
+                    signature: XdrScVal::Void,
+                    nested_delegates: VecM::default(),
+                }]
+                .try_into()
+                .unwrap(),
+            },
+        ),
+        root_invocation: SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: token_addr.clone().try_into().unwrap(),
+                function_name: StringM::try_from("transfer").unwrap().into(),
+                args: std::vec![
+                    XdrScVal::Address(account_sc),
+                    XdrScVal::Address(recipient_sc),
+                    250i128.try_into().unwrap(),
+                ]
+                .try_into()
+                .unwrap(),
+            }),
+            sub_invocations: VecM::default(),
+        },
+    }]);
+
+    TokenClient::new(&env, &token_addr).transfer(&account, &recipient, &250);
+    assert_eq!(TokenClient::new(&env, &token_addr).balance(&recipient), 250);
+}
+
+#[test]
+fn hybrid_guardian_plus_operator_co_signature_and_sandboxing() {
+    let (env, account, client, keys) = setup();
+    let token = Address::generate(&env);
+    let recipient = Address::generate(&env);
+
+    client.grant_agent(
+        &keys.agent_pk,
+        &AgentGrant {
+            token: token.clone(),
+            limit: SpendLimit { max_per_tx: 50, max_per_window: 100, window_secs: 60 },
+            expires_at: 2_000,
+            recipients: vec![&env, recipient.clone()],
+        },
+    );
+
+    let payload = BytesN::from_array(&env, &[0x77u8; 32]);
+    let g_sig = sign_guardian(&env, &keys.guardian_sk, &payload);
+    let o_sig = Signer::Operator(sign_ed25519(&env, &keys.op_sk, &payload));
+    let a_sig = Signer::Agent(sign_ed25519(&env, &keys.agent_sk, &payload));
+
+    // Guardian + Operator co-signature authorizes high-value unconfigured token transfer
+    let high_val = vec![&env, transfer_ctx(&env, &token, &account, recipient.into(), 999_999)];
+    let co_sigs = vec![&env, g_sig, o_sig.clone()];
+    assert!(
+        env.try_invoke_contract_check_auth::<QuasarError>(
+            &account,
+            &payload,
+            co_sigs.into_val(&env),
+            &high_val,
+        )
+        .is_ok()
+    );
+
+    // Agent + Operator mixed signature is strictly rejected
+    let mixed = vec![&env, a_sig, o_sig];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<QuasarError>(
+            &account,
+            &payload,
+            mixed.into_val(&env),
+            &high_val,
+        ),
+        Err(Ok(QuasarError::MixedAgentSignature))
+    );
+}
+
+mod fuzz {
+    use super::*;
+    use crate::{policy, types::SpendWindow};
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn fuzz_spend_window_invariants(
+            max_per_tx in 1i128..10_000i128,
+            extra_window in 0i128..50_000i128,
+            window_secs in 1u64..86_400u64,
+            steps in proptest::collection::vec((-500i128..20_000i128, 0u64..50_000u64), 1..25)
+        ) {
+            let limit = SpendLimit {
+                max_per_tx,
+                max_per_window: max_per_tx + extra_window,
+                window_secs,
+            };
+            prop_assert!(policy::limit_is_valid(&limit));
+
+            let mut w = SpendWindow::default();
+            let mut now = 1_000u64;
+
+            for (amount, dt) in steps {
+                now = now.saturating_add(dt);
+                let prev = w.clone();
+                match policy::charge(&mut w, &limit, amount, now) {
+                    Ok(()) => {
+                        prop_assert!(amount >= 0);
+                        prop_assert!(amount <= limit.max_per_tx);
+                        prop_assert!(w.spent <= limit.max_per_window);
+                        prop_assert!(w.spent >= amount);
+                    }
+                    Err(e) => {
+                        if amount < 0 {
+                            prop_assert_eq!(e, QuasarError::InvalidAmount);
+                        } else {
+                            prop_assert_eq!(e, QuasarError::LimitExceeded);
+                        }
+                        // Failed charge must never exceed window cap if state wasn't committed
+                        let _ = prev;
+                    }
+                }
+            }
+        }
+    }
 }

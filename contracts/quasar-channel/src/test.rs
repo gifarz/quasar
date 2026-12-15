@@ -117,3 +117,70 @@ fn funder_reclaims_after_expiry() {
     assert_eq!(token.balance(&funder), 9_880);
     assert_eq!(token.balance(&payee), 120);
 }
+
+#[test]
+fn channel_rejects_cross_network_replayed_commitment() {
+    let (env, client, token_addr, funder, payee, sk, pk) = setup();
+    env.ledger().with_mut(|li| li.network_id = [1u8; 32]);
+
+    let id = client.open(&funder, &payee, &token_addr, &pk, &500, &300);
+    let sig_net_a = sign_commitment(&env, &client, &sk, id, 250);
+
+    // Switch network_id -> replayed commitment from Network A must fail!
+    env.ledger().with_mut(|li| li.network_id = [2u8; 32]);
+    assert!(client.try_claim(&id, &250, &sig_net_a).is_err());
+}
+
+mod fuzz {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn fuzz_channel_conservation_of_funds(
+            deposit in 10i128..1_000_000i128,
+            vouchers in proptest::collection::vec(0i128..1_200_000i128, 1..12),
+            expire_instead_of_close in proptest::bool::ANY
+        ) {
+            let (env, client, token_addr, funder, payee, sk, pk) = setup();
+            let token = TokenClient::new(&env, &token_addr);
+            StellarAssetClient::new(&env, &token_addr).mint(&funder, &deposit);
+            let total_supply = token.balance(&funder);
+
+            let id = client.open(&funder, &payee, &token_addr, &pk, &deposit, &300);
+            let mut highest_claimed = 0i128;
+
+            for v in vouchers {
+                let sig = sign_commitment(&env, &client, &sk, id, v);
+                let res = client.try_claim(&id, &v, &sig);
+                if v >= highest_claimed && v <= deposit {
+                    prop_assert!(res.is_ok());
+                    highest_claimed = v;
+                } else {
+                    prop_assert!(res.is_err());
+                }
+                // Conservation invariant holds at every intermediate step
+                prop_assert_eq!(
+                    token.balance(&funder) + token.balance(&payee) + token.balance(&client.address),
+                    total_supply
+                );
+            }
+
+            if expire_instead_of_close {
+                env.ledger().set_timestamp(10_500);
+                let refund = client.reclaim(&id);
+                prop_assert_eq!(refund, deposit - highest_claimed);
+            } else {
+                let sig_close = sign_commitment(&env, &client, &sk, id, highest_claimed);
+                let refund = client.close(&id, &highest_claimed, &sig_close);
+                prop_assert_eq!(refund, deposit - highest_claimed);
+            }
+
+            // Final conservation: zero dust stranded in channel contract!
+            prop_assert_eq!(token.balance(&client.address), 0);
+            prop_assert_eq!(token.balance(&funder) + token.balance(&payee), total_supply);
+        }
+    }
+}

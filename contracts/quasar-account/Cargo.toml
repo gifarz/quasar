@@ -20,3 +20,4 @@ ml-dsa = { version = "0.1.3", default-features = false, features = ["alloc"] }
 p256 = { version = "0.13.2", features = ["ecdsa"] }
 sha2 = "0.10"
 rand = "0.8"
+proptest = { workspace = true }

@@ -43,6 +43,13 @@ pub struct OperatorSet {
     pub enabled: bool,
 }
 
+#[contractevent(topics = ["quasar", "delegate_set"])]
+pub struct DelegateSet {
+    #[topic]
+    pub delegate: Address,
+    pub enabled: bool,
+}
+
 #[contractevent(topics = ["quasar", "passkey_set"])]
 pub struct PasskeySet {
     pub key_id: Bytes,
@@ -99,6 +106,14 @@ impl QuasarAccount {
         env.current_contract_address().require_auth();
         storage::set_operator(&env, &public_key, enabled);
         OperatorSet { public_key, enabled }.publish(&env);
+    }
+
+    /// Registers (or removes) a Protocol 27 delegated signer (`G...` or `C...`
+    /// address) at the Operator tier (`env.custom_account().delegate_auth`).
+    pub fn set_delegate(env: Env, delegate: Address, enabled: bool) {
+        env.current_contract_address().require_auth();
+        storage::set_delegate(&env, &delegate, enabled);
+        DelegateSet { delegate, enabled }.publish(&env);
     }
 
     /// Registers (or removes, with `None`) a passkey as an Operator-tier signer.
@@ -171,6 +186,10 @@ impl QuasarAccount {
 
     pub fn is_operator(env: Env, public_key: BytesN<32>) -> bool {
         storage::is_operator(&env, &public_key)
+    }
+
+    pub fn is_delegate(env: Env, delegate: Address) -> bool {
+        storage::is_delegate(&env, &delegate)
     }
 
     pub fn passkey(env: Env, key_id: Bytes) -> Option<BytesN<65>> {

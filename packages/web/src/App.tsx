@@ -3,6 +3,7 @@ import { rpc } from "@stellar/stellar-sdk";
 import { EnergyFibresCanvas } from "./components/EnergyFibresCanvas";
 import { Navbar, RoutePath } from "./components/Navbar";
 import { QuasarLogo } from "./components/QuasarLogo";
+import { SandboxProvider } from "./context/SandboxContext";
 import { LandingPage } from "./pages/LandingPage";
 import { GuardianPage } from "./pages/GuardianPage";
 import { RoutingPage } from "./pages/RoutingPage";
@@ -60,7 +61,7 @@ export default function App() {
   };
 
   return (
-    <>
+    <SandboxProvider>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -70,24 +71,13 @@ export default function App() {
 
         {route === "/" && <LandingPage onNavigate={navigate} ledger={ledger} />}
         {route === "/guardian" && (
-          <GuardianPage
-            onNavigate={navigate}
-            grantTxHash={deployment?.transactions.grantAgentMlDsa65}
-          />
+          <GuardianPage onNavigate={navigate} deployment={deployment} />
         )}
         {route === "/routing" && (
-          <RoutingPage
-            onNavigate={navigate}
-            defaultContract={deployment?.contracts.vendorContract ?? ""}
-            muxedTxHash={deployment?.transactions.agentMuxedPayment}
-          />
+          <RoutingPage onNavigate={navigate} deployment={deployment} />
         )}
         {route === "/agents" && (
-          <AgentsPage
-            onNavigate={navigate}
-            channelCloseTxHash={deployment?.transactions.channelClose}
-            killSwitchTxHash={deployment?.transactions.operatorKillSwitch}
-          />
+          <AgentsPage onNavigate={navigate} deployment={deployment} />
         )}
         {route === "/proofs" && (
           <ProofsPage
@@ -99,7 +89,9 @@ export default function App() {
 
         <footer className="footer">
           <div className="container footer-inner">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <span
+              style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
+            >
               <QuasarLogo size={20} />
               Quasar · Post Quantum Smart Treasury on Stellar Protocol 30
             </span>
@@ -113,6 +105,6 @@ export default function App() {
           </div>
         </footer>
       </div>
-    </>
+    </SandboxProvider>
   );
 }

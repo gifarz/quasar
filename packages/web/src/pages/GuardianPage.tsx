@@ -1,14 +1,24 @@
 import React, { useState } from "react";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { ArrowLeft, ExternalLink, KeyRound, Plus, ShieldAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  ExternalLink,
+  Fingerprint,
+  KeyRound,
+  Plus,
+  ShieldAlert,
+} from "lucide-react";
 import { RoutePath } from "../components/Navbar";
+import { LiveVaultBar } from "../components/LiveVaultBar";
+import { useSandbox } from "../context/SandboxContext";
+import { DeploymentManifest } from "./ProofsPage";
 
 const GUARDIAN_CONTEXT = new TextEncoder().encode("quasar:guardian:v1");
 const EXPLORER = "https://stellar.expert/explorer/testnet";
 
 interface GuardianPageProps {
   onNavigate: (route: RoutePath) => void;
-  grantTxHash?: string;
+  deployment: DeploymentManifest | null;
 }
 
 function toHex(bytes: Uint8Array, limit = 24): string {
@@ -20,8 +30,19 @@ function toHex(bytes: Uint8Array, limit = 24): string {
 
 export const GuardianPage: React.FC<GuardianPageProps> = ({
   onNavigate,
-  grantTxHash,
+  deployment,
 }) => {
+  const {
+    session,
+    busyStep,
+    registerPasskeyOnChain,
+    payWithPasskeyOnChain,
+    rotateLimitWithGuardianOnChain,
+  } = useSandbox();
+
+  const [liveTxHash, setLiveTxHash] = useState<string | null>(null);
+  const [liveTxLabel, setLiveTxLabel] = useState<string>("");
+
   const [pqKeys, setPqKeys] = useState<{
     publicKey: Uint8Array;
     secretKey: Uint8Array;
@@ -37,7 +58,10 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
   } | null>(null);
 
   function parsePayload(): Uint8Array {
-    const clean = payloadHex.replace(/[^0-9a-fA-F]/g, "").padEnd(64, "0").slice(0, 64);
+    const clean = payloadHex
+      .replace(/[^0-9a-fA-F]/g, "")
+      .padEnd(64, "0")
+      .slice(0, 64);
     const bytes = new Uint8Array(32);
     for (let i = 0; i < 32; i++) {
       bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
@@ -88,54 +112,135 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
         <div className="page-header">
           <div className="eyebrow">
             <span className="eyebrow-ring" />
-            CAP-0087 · Post Quantum Root Key
+            CAP-0087 · ML-DSA-65 + WebAuthn Passkeys
           </div>
-          <h1 className="page-heading">Guardian Vault (ML-DSA-65)</h1>
+          <h1 className="page-heading">Guardian Vault & Passkeys</h1>
           <p className="lead">
-            The Guardian is your treasury master key. Unlike classic Ed25519
-            keys, ML-DSA-65 is a NIST standardized lattice signature verified
-            natively inside Stellar Protocol 30 host functions.
+            Protect master treasury policy with NIST FIPS 204 ML-DSA-65
+            post-quantum signatures, and pair daily operations with hardware
+            WebAuthn Passkeys (TouchID, FaceID, Windows Hello) or Protocol 27
+            delegated signers.
           </p>
         </div>
 
-        <div className="grid-3" style={{ marginBottom: 32 }}>
-          <div className="card">
-            <h3 className="card-title">1,952 byte public key</h3>
-            <p className="body-text">
-              Stored once in persistent contract storage when your Quasar
-              account is deployed.
-            </p>
+        <LiveVaultBar deployment={deployment} />
+
+        {/* LIVE ON-CHAIN GUARDIAN & WEBAUTHN PASSKEY CONSOLE */}
+        <div className="panel" style={{ marginBottom: 24 }}>
+          <div className="panel-header">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <Fingerprint size={18} color="#ffffff" />
+              <h2 className="card-title" style={{ marginBottom: 0 }}>
+                Live On-Chain Passkey & ML-DSA-65 Execution
+              </h2>
+            </div>
+            <span className="badge">Stellar Testnet RPC</span>
           </div>
-          <div className="card">
-            <h3 className="card-title">3,309 byte signature</h3>
-            <p className="body-text">
-              Verified directly by Stellar Core in native C++/Rust host code so
-              it stays fast and affordable on chain.
-            </p>
+
+          <p className="body-text">
+            {session
+              ? "Your personal Testnet vault is active. Register your device WebAuthn Passkey (or a Web Crypto P-256 Passkey) via an ML-DSA-65 Guardian transaction, then execute a real Passkey-authenticated transfer on Stellar Testnet."
+              : "Click 'Deploy My Live Testnet Vault' above to unlock real on-chain ML-DSA-65 and WebAuthn Passkey transactions."}
+          </p>
+
+          <div className="cta-row" style={{ marginTop: 18 }}>
+            <button
+              className="btn-primary-pill"
+              disabled={!session || Boolean(busyStep)}
+              onClick={() =>
+                registerPasskeyOnChain(true)
+                  .then((h) => {
+                    setLiveTxLabel("Registered Device WebAuthn Passkey On-Chain");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              Register Device Passkey
+              <span className="btn-plus-disc" aria-hidden="true">
+                <Plus size={15} strokeWidth={2.5} />
+              </span>
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              disabled={!session || Boolean(busyStep)}
+              onClick={() =>
+                registerPasskeyOnChain(false)
+                  .then((h) => {
+                    setLiveTxLabel("Registered Web Crypto P-256 Passkey On-Chain");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              Register P-256 Software Passkey
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              disabled={!session?.passkey || Boolean(busyStep)}
+              onClick={() =>
+                payWithPasskeyOnChain()
+                  .then((h) => {
+                    setLiveTxLabel("Executed 0.25 XLM Transfer via WebAuthn Passkey");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              Pay 0.25 XLM With Passkey
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              disabled={!session || Boolean(busyStep)}
+              onClick={() =>
+                rotateLimitWithGuardianOnChain()
+                  .then((h) => {
+                    setLiveTxLabel("Updated Operator Policy via ML-DSA-65 Guardian");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              Execute ML-DSA-65 Policy Tx
+            </button>
           </div>
-          <div className="card">
-            <h3 className="card-title">Domain separated context</h3>
-            <p className="body-text">
-              Every signature binds to <code>quasar:guardian:v1</code> so keys
-              cannot be replayed across different protocols.
-            </p>
-          </div>
+
+          {liveTxHash && (
+            <div className="kv-list">
+              <div className="kv">
+                <span className="kv-label">{liveTxLabel}</span>
+                <a
+                  className="explorer-link"
+                  href={`${EXPLORER}/tx/${liveTxHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {liveTxHash.slice(0, 12)}...{liveTxHash.slice(-8)}{" "}
+                  <ExternalLink size={13} />
+                </a>
+              </div>
+            </div>
+          )}
         </div>
 
+        {/* INSTANT BYTE-LEVEL FIPS 204 INSPECTOR */}
         <div className="panel">
           <div className="panel-header">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <KeyRound size={18} color="#ffffff" />
               <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Interactive FIPS 204 Signer Lab
+                Instant FIPS 204 ML-DSA-65 Byte Inspector
               </h2>
             </div>
-            <span className="badge">Real Browser Cryptography</span>
+            <span className="badge">1,952B PK · 3,309B Sig</span>
           </div>
           <p className="body-text" style={{ marginBottom: 20 }}>
-            Generate a fresh ML-DSA-65 keypair right in your browser, sign a 32
-            byte Soroban authorization payload, and flip 1 bit to watch
-            verification reject the tampered signature.
+            Inspect raw lattice key generation, domain-separated signing (
+            <code>quasar:guardian:v1</code>), and 1-bit tamper rejection
+            locally in milliseconds.
           </p>
 
           <div className="field">
@@ -201,19 +306,20 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
             </div>
           )}
 
-          {grantTxHash && (
-            <div className="kv-list" style={{ marginTop: 24 }}>
+          {deployment?.transactions.grantAgentMlDsa65 && (
+            <div className="kv-list" style={{ marginTop: 20 }}>
               <div className="kv">
                 <span className="kv-label">
-                  Verified On Chain ML-DSA-65 Transaction
+                  Reference Verified ML-DSA-65 Testnet Tx
                 </span>
                 <a
                   className="explorer-link"
-                  href={`${EXPLORER}/tx/${grantTxHash}`}
+                  href={`${EXPLORER}/tx/${deployment.transactions.grantAgentMlDsa65}`}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  {grantTxHash.slice(0, 12)}...{grantTxHash.slice(-8)}{" "}
+                  {deployment.transactions.grantAgentMlDsa65.slice(0, 12)}...
+                  {deployment.transactions.grantAgentMlDsa65.slice(-8)}{" "}
                   <ExternalLink size={13} />
                 </a>
               </div>

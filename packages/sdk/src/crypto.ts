@@ -2,14 +2,16 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import {
   Address,
   Keypair,
+  Networks,
   StrKey,
   encodeMuxedContractAddress,
+  hash,
   xdr,
 } from "@stellar/stellar-sdk";
 
 /** FIPS 204 domain-separation context matching `contracts/quasar-account/src/types.rs`. */
 export const GUARDIAN_CONTEXT = new TextEncoder().encode("quasar:guardian:v1");
-export const COMMITMENT_DOMAIN = new TextEncoder().encode("quasar-channel-v1");
+export const COMMITMENT_DOMAIN = new TextEncoder().encode("quasar-channel-v2");
 
 export interface GuardianKeypair {
   publicKey: Uint8Array; // 1952 bytes (ML-DSA-65)
@@ -69,14 +71,19 @@ export function decodeMuxedContract(wAddress: string): {
 }
 
 /**
- * Builds the exact byte string signed by a channel's `commitment_key`,
- * matching `quasar-channel::commitment_message`.
+ * Builds the exact network-bound byte string signed by a channel's `commitment_key`,
+ * matching `quasar-channel::commitment_message`:
+ * `"quasar-channel-v2" || SHA256(networkPassphrase) || XDR(ScVal::Address(channel)) || id:u64 || amount:i128`
  */
 export function buildCommitmentMessage(
   channelContractId: string,
   channelId: bigint,
-  cumulativeAmount: bigint
+  cumulativeAmount: bigint,
+  networkPassphrase: string = Networks.TESTNET
 ): Uint8Array {
+  const networkId = new Uint8Array(
+    hash(Buffer.from(networkPassphrase, "utf8"))
+  );
   const addrXdr = new Uint8Array(new Address(channelContractId).toScVal().toXDR());
   const idBytes = new Uint8Array(8);
   new DataView(idBytes.buffer).setBigUint64(0, channelId, false);
@@ -87,11 +94,13 @@ export function buildCommitmentMessage(
   amtView.setBigUint64(8, BigInt.asUintN(64, cumulativeAmount), false);
 
   const out = new Uint8Array(
-    COMMITMENT_DOMAIN.length + addrXdr.length + 8 + 16
+    COMMITMENT_DOMAIN.length + 32 + addrXdr.length + 8 + 16
   );
   let off = 0;
   out.set(COMMITMENT_DOMAIN, off);
   off += COMMITMENT_DOMAIN.length;
+  out.set(networkId, off);
+  off += 32;
   out.set(addrXdr, off);
   off += addrXdr.length;
   out.set(idBytes, off);
@@ -104,9 +113,15 @@ export function signChannelCommitment(
   channelContractId: string,
   channelId: bigint,
   cumulativeAmount: bigint,
-  agentKeypair: Keypair
+  agentKeypair: Keypair,
+  networkPassphrase: string = Networks.TESTNET
 ): Uint8Array {
-  const msg = buildCommitmentMessage(channelContractId, channelId, cumulativeAmount);
+  const msg = buildCommitmentMessage(
+    channelContractId,
+    channelId,
+    cumulativeAmount,
+    networkPassphrase
+  );
   return new Uint8Array(agentKeypair.sign(Buffer.from(msg)));
 }
 

@@ -11,6 +11,7 @@ const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - 17_280;
 pub enum DataKey {
     Guardian,
     Operator(BytesN<32>),
+    Delegate(Address),
     Passkey(Bytes),
     OperatorLimit(Address),
     OperatorWindow(Address),
@@ -53,6 +54,19 @@ pub fn is_operator(env: &Env, pk: &BytesN<32>) -> bool {
 
 pub fn set_operator(env: &Env, pk: &BytesN<32>, enabled: bool) {
     let key = DataKey::Operator(pk.clone());
+    if enabled {
+        put(env, &key, &true);
+    } else {
+        env.storage().persistent().remove(&key);
+    }
+}
+
+pub fn is_delegate(env: &Env, addr: &Address) -> bool {
+    get::<bool>(env, &DataKey::Delegate(addr.clone())).unwrap_or(false)
+}
+
+pub fn set_delegate(env: &Env, addr: &Address, enabled: bool) {
+    let key = DataKey::Delegate(addr.clone());
     if enabled {
         put(env, &key, &true);
     } else {

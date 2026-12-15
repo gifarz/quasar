@@ -1,7 +1,11 @@
 import {
+  Account,
+  Address,
   Contract,
   Keypair,
   Networks,
+  Operation,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -28,7 +32,18 @@ export interface QuasarClientConfig {
 export interface TxResult {
   hash: string;
   status: string;
+  ledger?: number;
   returnValue?: unknown;
+}
+
+export interface MuxedTransferReceipt {
+  txHash: string;
+  ledger: number;
+  tokenContract: string;
+  from: string;
+  toBaseContract: string;
+  toMuxedId: bigint;
+  amount: bigint;
 }
 
 export class QuasarClient {
@@ -118,7 +133,12 @@ export class QuasarClient {
       const got = await this.server.getTransaction(sent.hash);
       if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         const rv = got.returnValue ? scValToNative(got.returnValue) : undefined;
-        return { hash: sent.hash, status: got.status, returnValue: rv };
+        return {
+          hash: sent.hash,
+          status: got.status,
+          ledger: got.ledger,
+          returnValue: rv,
+        };
       }
       if (got.status === rpc.Api.GetTransactionStatus.FAILED) {
         throw new Error(
@@ -128,6 +148,184 @@ export class QuasarClient {
       await new Promise((r) => setTimeout(r, 1500));
     }
     throw new Error(`Transaction ${sent.hash} timed out`);
+  }
+
+  /**
+   * Deploys a brand-new `QuasarAccount` (`C...`) directly from an already-uploaded
+   * 32-byte WASM hash on Stellar (works natively in both browsers and Node!).
+   */
+  static async deployAccountFromWasmHash(opts: {
+    wasmHashHex: string;
+    guardianPublicKey1952: Uint8Array;
+    operatorPublicKey32: Uint8Array;
+    feePayer: Keypair;
+    rpcUrl?: string;
+    networkPassphrase?: string;
+  }): Promise<{ contractId: string; txHash: string }> {
+    const server = new rpc.Server(
+      opts.rpcUrl ?? "https://soroban-testnet.stellar.org"
+    );
+    const networkPassphrase = opts.networkPassphrase ?? Networks.TESTNET;
+    const source = await server.getAccount(opts.feePayer.publicKey());
+
+    const wasmHash = new Uint8Array(32);
+    const cleanHex = opts.wasmHashHex.trim();
+    for (let i = 0; i < 32; i++) {
+      wasmHash[i] = parseInt(cleanHex.slice(i * 2, i * 2 + 2), 16);
+    }
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(32));
+
+    const op = Operation.createCustomContract({
+      address: new Address(opts.feePayer.publicKey()),
+      wasmHash,
+      salt,
+      constructorArgs: [
+        xdr.ScVal.scvBytes(Buffer.from(opts.guardianPublicKey1952)),
+        xdr.ScVal.scvBytes(Buffer.from(opts.operatorPublicKey32)),
+      ],
+    });
+
+    const tx = new TransactionBuilder(source, {
+      fee: "2000000",
+      networkPassphrase,
+    })
+      .addOperation(op)
+      .setTimeout(60)
+      .build();
+
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      throw new Error(`Account deploy simulation failed: ${sim.error}`);
+    }
+    const assembled = rpc.assembleTransaction(tx, sim).build();
+    assembled.sign(opts.feePayer);
+
+    const sent = await server.sendTransaction(assembled);
+    if (sent.status === "ERROR") {
+      throw new Error("sendTransaction failed for deployAccountFromWasmHash");
+    }
+
+    for (let i = 0; i < 40; i++) {
+      const got = await server.getTransaction(sent.hash);
+      if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        const contractId = String(
+          got.returnValue ? scValToNative(got.returnValue) : ""
+        );
+        return { contractId, txHash: sent.hash };
+      }
+      if (got.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw new Error(`Deploy transaction ${sent.hash} failed on-chain`);
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    throw new Error(`Deploy transaction ${sent.hash} timed out`);
+  }
+
+  /** Read-only token balance query via Soroban RPC simulation (zero fee). */
+  async getBalance(tokenContractId: string, address: string): Promise<bigint> {
+    const dummy = new Account(
+      "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "0"
+    );
+    const contract = new Contract(tokenContractId);
+    const tx = new TransactionBuilder(dummy, {
+      fee: "100",
+      networkPassphrase: this.networkPassphrase,
+    })
+      .addOperation(
+        contract.call("balance", nativeToScVal(address, { type: "address" }))
+      )
+      .setTimeout(30)
+      .build();
+
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim) || !sim.result?.retval) {
+      return 0n;
+    }
+    return BigInt(scValToNative(sim.result.retval));
+  }
+
+  /**
+   * Fetches an executed transaction from Soroban RPC and extracts any CAP-0084
+   * muxed `transfer` event (`to_muxed_id`) emitted by a Stellar Asset Contract.
+   */
+  async reconcileMuxedTransfer(
+    txHash: string
+  ): Promise<MuxedTransferReceipt | null> {
+    const got = await this.server.getTransaction(txHash);
+    if (got.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+      return null;
+    }
+    const groups = got.events?.contractEventsXdr ?? [];
+    for (const group of groups) {
+      for (const ev of group) {
+        const rawCid = ev.toXdrObject().contractId;
+        const tokenContract = rawCid ? StrKey.encodeContract(rawCid) : "";
+        const v0 = (
+          ev.body as unknown as {
+            v0: { topics: xdr.ScVal[]; data: xdr.ScVal };
+          }
+        ).v0;
+        const topics = v0.topics.map((t: xdr.ScVal) => scValToNative(t));
+        if (topics[0] === "transfer" && topics.length >= 3) {
+          const data = scValToNative(v0.data);
+          if (
+            data &&
+            typeof data === "object" &&
+            "to_muxed_id" in data &&
+            "amount" in data
+          ) {
+            const rec = data as { to_muxed_id: bigint | number; amount: bigint | number };
+            return {
+              txHash,
+              ledger: got.ledger,
+              tokenContract,
+              from: String(topics[1]),
+              toBaseContract: String(topics[2]),
+              toMuxedId: BigInt(rec.to_muxed_id),
+              amount: BigInt(rec.amount),
+            };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  async setPasskey(
+    keyId: Uint8Array,
+    publicKey65: Uint8Array | null,
+    feePayer: Keypair,
+    guardianSigners: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    const pkVal = publicKey65
+      ? xdr.ScVal.scvBytes(Buffer.from(publicKey65))
+      : xdr.ScVal.scvVoid();
+    return this.invoke(
+      this.accountContractId,
+      "set_passkey",
+      [xdr.ScVal.scvBytes(Buffer.from(keyId)), pkVal],
+      feePayer,
+      guardianSigners
+    );
+  }
+
+  async setDelegate(
+    delegateAddress: string,
+    enabled: boolean,
+    feePayer: Keypair,
+    guardianSigners: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    return this.invoke(
+      this.accountContractId,
+      "set_delegate",
+      [
+        nativeToScVal(delegateAddress, { type: "address" }),
+        xdr.ScVal.scvBool(enabled),
+      ],
+      feePayer,
+      guardianSigners
+    );
   }
 
   async setOperatorLimit(

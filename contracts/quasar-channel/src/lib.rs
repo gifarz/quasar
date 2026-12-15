@@ -14,8 +14,8 @@
 //! 4. If the payee disappears, the funder [`QuasarChannel::reclaim`]s the
 //!    unclaimed balance after expiry.
 //!
-//! Commitment message (all fields big-endian):
-//! `"quasar-channel-v1" || XDR(ScVal::Address(channel_contract)) || id:u64 || amount:i128`
+//! Commitment message (all fields big-endian, network-bound):
+//! `"quasar-channel-v2" || network_id:[u8;32] || XDR(ScVal::Address(channel_contract)) || id:u64 || amount:i128`
 
 #![no_std]
 
@@ -27,7 +27,7 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
-pub const COMMITMENT_DOMAIN: &[u8] = b"quasar-channel-v1";
+pub const COMMITMENT_DOMAIN: &[u8] = b"quasar-channel-v2";
 const TTL_EXTEND_TO: u32 = 518_400;
 const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - 17_280;
 const MAX_TTL_SECS: u64 = 30 * 24 * 3600;
@@ -99,6 +99,17 @@ pub struct Closed {
 #[contract]
 pub struct QuasarChannel;
 
+fn safe_ttl_bounds(env: &Env) -> (u32, u32) {
+    let max_ttl = env
+        .ledger()
+        .max_live_until_ledger()
+        .saturating_sub(env.ledger().sequence())
+        .saturating_sub(1);
+    let extend_to = TTL_EXTEND_TO.min(max_ttl).max(1);
+    let threshold = TTL_THRESHOLD.min(extend_to);
+    (threshold, extend_to)
+}
+
 fn load(env: &Env, id: u64) -> Channel {
     let key = DataKey::Channel(id);
     let ch: Channel = env
@@ -106,19 +117,22 @@ fn load(env: &Env, id: u64) -> Channel {
         .persistent()
         .get(&key)
         .unwrap_or_else(|| panic_with_error!(env, ChannelError::NotFound));
-    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    let (threshold, extend_to) = safe_ttl_bounds(env);
+    env.storage().persistent().extend_ttl(&key, threshold, extend_to);
     ch
 }
 
 fn save(env: &Env, id: u64, ch: &Channel) {
     let key = DataKey::Channel(id);
     env.storage().persistent().set(&key, ch);
-    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    let (threshold, extend_to) = safe_ttl_bounds(env);
+    env.storage().persistent().extend_ttl(&key, threshold, extend_to);
 }
 
-/// Builds the exact byte string the commitment key signs.
+/// Builds the exact network-bound byte string the commitment key signs.
 pub fn commitment_message(env: &Env, channel: &Address, id: u64, amount: i128) -> Bytes {
     let mut msg = Bytes::from_slice(env, COMMITMENT_DOMAIN);
+    msg.extend_from_array(&env.ledger().network_id().to_array());
     msg.append(&channel.clone().to_xdr(env));
     msg.extend_from_array(&id.to_be_bytes());
     msg.extend_from_array(&amount.to_be_bytes());
@@ -149,10 +163,18 @@ impl QuasarChannel {
         TokenClient::new(&env, &token).transfer(&funder, &me, &deposit);
 
         let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(0);
-        env.storage().instance().set(&DataKey::NextId, &(id + 1));
-        env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+        let next_id = id
+            .checked_add(1)
+            .unwrap_or_else(|| panic_with_error!(&env, ChannelError::InvalidTtl));
+        env.storage().instance().set(&DataKey::NextId, &next_id);
+        let (threshold, extend_to) = safe_ttl_bounds(&env);
+        env.storage().instance().extend_ttl(threshold, extend_to);
 
-        let expires_at = env.ledger().timestamp() + ttl_secs;
+        let expires_at = env
+            .ledger()
+            .timestamp()
+            .checked_add(ttl_secs)
+            .unwrap_or_else(|| panic_with_error!(&env, ChannelError::InvalidTtl));
         let ch = Channel {
             funder: funder.clone(),
             payee: payee.clone(),

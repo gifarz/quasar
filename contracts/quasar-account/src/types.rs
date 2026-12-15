@@ -34,6 +34,7 @@ pub enum QuasarError {
     InvalidWebAuthn = 15,
     InvalidGrant = 16,
     InvalidLimit = 17,
+    UnknownDelegate = 18,
 }
 
 /// Ed25519 signature produced by an Operator or Agent key.
