@@ -10,8 +10,13 @@ import { signChannelCommitment } from "../packages/sdk/src/index.js";
 import { handleMppRequest } from "../packages/web/public/_worker.js";
 
 async function main() {
-  const ch = "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
-  const r402: Response = await handleMppRequest(
+  const isLive = process.argv.includes("--live");
+  const dispatch = (req: Request): Promise<Response> =>
+    isLive ? fetch(req) : handleMppRequest(req);
+  const ch = "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6OHK6R".length === 56
+    ? "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R"
+    : "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+  const r402: Response = await dispatch(
     new Request(`https://quasar-stellar.pages.dev/api/mpp?channelContract=${ch}`)
   );
   console.log("[1/2] Unauthenticated GET /api/mpp -> HTTP", r402.status);
@@ -26,7 +31,7 @@ async function main() {
   const sigHex = Buffer.from(sig).toString("hex");
 
   const auth = `Payment channelContract="${ch}", channelId="0", cumulative="1000000", publicKey="${pubHex}", signature="${sigHex}"`;
-  const r200: Response = await handleMppRequest(
+  const r200: Response = await dispatch(
     new Request("https://quasar-stellar.pages.dev/api/mpp", {
       headers: { Authorization: auth },
     })
