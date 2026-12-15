@@ -1,0 +1,22 @@
+[package]
+name = "quasar-account"
+description = "Post-quantum (ML-DSA-65) smart account with tiered signers and an agent spend firewall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+ml-dsa = { version = "0.1.3", default-features = false, features = ["alloc"] }
+p256 = { version = "0.13.2", features = ["ecdsa"] }
+sha2 = "0.10"
+rand = "0.8"

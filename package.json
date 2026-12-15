@@ -1,0 +1,21 @@
+{
+  "name": "quasar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Quasar: post-quantum smart treasury and agent spend firewall on Stellar (Protocol 30)",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test:contracts": "cargo test --workspace",
+    "build:contracts": "stellar contract build --optimize",
+    "demo": "npx tsx scripts/demo-e2e.ts",
+    "web": "npm --workspace @quasar/web run dev",
+    "build:web": "npm --workspace @quasar/web run build",
+    "typecheck": "npx tsc -p packages/sdk/tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

@@ -1,0 +1,118 @@
+use soroban_sdk::{contracttype, Address, Bytes, BytesN, Env};
+
+use crate::types::{AgentSession, SpendLimit, SpendWindow};
+
+/// ~30 days of 5s ledgers.
+const TTL_EXTEND_TO: u32 = 518_400;
+const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - 17_280;
+
+#[contracttype]
+#[derive(Clone)]
+pub enum DataKey {
+    Guardian,
+    Operator(BytesN<32>),
+    Passkey(Bytes),
+    OperatorLimit(Address),
+    OperatorWindow(Address),
+    Agent(BytesN<32>),
+    Channel,
+}
+
+fn bump_instance(env: &Env) {
+    env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn get<V: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataKey) -> Option<V> {
+    let store = env.storage().persistent();
+    let v = store.get::<DataKey, V>(key);
+    if v.is_some() {
+        store.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    v
+}
+
+fn put<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataKey, v: &V) {
+    let store = env.storage().persistent();
+    store.set(key, v);
+    store.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    bump_instance(env);
+}
+
+pub fn guardian(env: &Env) -> BytesN<1952> {
+    bump_instance(env);
+    get(env, &DataKey::Guardian).expect("guardian not set")
+}
+
+pub fn set_guardian(env: &Env, pk: &BytesN<1952>) {
+    put(env, &DataKey::Guardian, pk);
+}
+
+pub fn is_operator(env: &Env, pk: &BytesN<32>) -> bool {
+    get::<bool>(env, &DataKey::Operator(pk.clone())).unwrap_or(false)
+}
+
+pub fn set_operator(env: &Env, pk: &BytesN<32>, enabled: bool) {
+    let key = DataKey::Operator(pk.clone());
+    if enabled {
+        put(env, &key, &true);
+    } else {
+        env.storage().persistent().remove(&key);
+    }
+}
+
+pub fn passkey(env: &Env, key_id: &Bytes) -> Option<BytesN<65>> {
+    get(env, &DataKey::Passkey(key_id.clone()))
+}
+
+pub fn set_passkey(env: &Env, key_id: &Bytes, pk: Option<BytesN<65>>) {
+    let key = DataKey::Passkey(key_id.clone());
+    match pk {
+        Some(pk) => put(env, &key, &pk),
+        None => env.storage().persistent().remove(&key),
+    }
+}
+
+pub fn operator_limit(env: &Env, token: &Address) -> Option<SpendLimit> {
+    get(env, &DataKey::OperatorLimit(token.clone()))
+}
+
+pub fn set_operator_limit(env: &Env, token: &Address, limit: &Option<SpendLimit>) {
+    let key = DataKey::OperatorLimit(token.clone());
+    match limit {
+        Some(l) => put(env, &key, l),
+        None => env.storage().persistent().remove(&key),
+    }
+}
+
+pub fn operator_window(env: &Env, token: &Address) -> SpendWindow {
+    get(env, &DataKey::OperatorWindow(token.clone())).unwrap_or_default()
+}
+
+pub fn set_operator_window(env: &Env, token: &Address, w: &SpendWindow) {
+    put(env, &DataKey::OperatorWindow(token.clone()), w);
+}
+
+pub fn agent(env: &Env, pk: &BytesN<32>) -> Option<AgentSession> {
+    get(env, &DataKey::Agent(pk.clone()))
+}
+
+pub fn set_agent(env: &Env, pk: &BytesN<32>, s: &AgentSession) {
+    put(env, &DataKey::Agent(pk.clone()), s);
+}
+
+pub fn remove_agent(env: &Env, pk: &BytesN<32>) {
+    env.storage().persistent().remove(&DataKey::Agent(pk.clone()));
+}
+
+pub fn channel(env: &Env) -> Option<Address> {
+    bump_instance(env);
+    env.storage().instance().get(&DataKey::Channel)
+}
+
+pub fn set_channel(env: &Env, channel: &Option<Address>) {
+    match channel {
+        Some(c) => env.storage().instance().set(&DataKey::Channel, c),
+        None => env.storage().instance().remove(&DataKey::Channel),
+    }
+    bump_instance(env);
+}

@@ -1,0 +1,26 @@
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "deployedAt": "2026-12-15T08:24:52.211Z",
+  "contracts": {
+    "quasarAccount": "CAXTRTLW5M7SZTW6G5HS7F6BMRGOVQFQAXNEQIJWHNZCMJ5UCDNDCAOE",
+    "quasarChannel": "CB2KERSL6ZG67ISGQ3KTQXJXH2HFZJ3NSC6FXUZ3MWQ57EJ2IFG3PRW4",
+    "vendorContract": "CAZK5BSEZ6LRZCWQUGUE6BQFERK2APZNXBVKCBDGWSJHTYVEGVVTYESJ",
+    "xlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+  },
+  "muxedExample": {
+    "invoice42": "WAZK5BSEZ6LRZCWQUGUE6BQFERK2APZNXBVKCBDGWSJHTYVEGVVTYAAAAAAAAAAAFLDOQ",
+    "baseContract": "CAZK5BSEZ6LRZCWQUGUE6BQFERK2APZNXBVKCBDGWSJHTYVEGVVTYESJ",
+    "virtualId": "42"
+  },
+  "transactions": {
+    "fundTreasury": "a8dc4ff5acd25c1395b9b14103dc12d37eaafe452683cb8906bce128a35052b1",
+    "setChannelMlDsa65": "e23dc94020f9a54f8a407e7b5aabd8e5ee6939945bccfdbae2e0b8cf1afaad25",
+    "setOperatorLimitMlDsa65": "f2542a2d2fcebc8f2b1f2974de2aba3d84fdbf4a57f61e7df20d244ea4200e7e",
+    "grantAgentMlDsa65": "629c01c99409dc45dc4fa08e2640405455584f21ebfe60937b9ae628213c32a9",
+    "agentMuxedPayment": "0ada9a751642c0368dc91ce3a3ab942bb12b6d89165e57e35cb332bb85254081",
+    "channelOpen": "9376d7cce8df0347fbd28ffaac99bdd057b68f5f943acc6c67bf9b85cc13ad8a",
+    "channelClose": "4e7e84467977d36228a7d8ae210c1a9d3c999b7ec7d6f58c181c6aba8e518dab",
+    "operatorKillSwitch": "920429078e257a7e54844ebea8397f1743d2020cd6a48438a8077f1173d9f41c"
+  }
+}
