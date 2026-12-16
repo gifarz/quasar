@@ -1,6 +1,6 @@
 <div align="center">
 
-<img width="64" height="64" alt="Quasar" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect width='36' height='36' rx='9' fill='%23000000'/%3E%3Ccircle cx='18' cy='18' r='13' stroke='%23ffffff' stroke-opacity='0.25' stroke-width='1' stroke-dasharray='2.5 3.5'/%3E%3Cellipse cx='18' cy='18' rx='14.5' ry='5.2' transform='rotate(-32 18 18)' stroke='%23ffffff' stroke-width='1.5'/%3E%3Cpath d='M18 5.5L19.6 16.4L30.5 18L19.6 19.6L18 30.5L16.4 19.6L5.5 18L16.4 16.4L18 5.5Z' fill='%23ffffff'/%3E%3C/svg%3E" />
+<img width="72" height="72" alt="Quasar" src="./quasar-logo.png" />
 
 # QUASAR
 
