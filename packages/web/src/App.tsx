@@ -1,14 +1,25 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { rpc } from "@stellar/stellar-sdk";
 import { EnergyFibresCanvas } from "./components/EnergyFibresCanvas";
+import { JudgeChecklist } from "./components/JudgeChecklist";
 import { Navbar, RoutePath } from "./components/Navbar";
 import { QuasarLogo } from "./components/QuasarLogo";
 import { SandboxProvider } from "./context/SandboxContext";
 import { LandingPage } from "./pages/LandingPage";
-import { GuardianPage } from "./pages/GuardianPage";
-import { RoutingPage } from "./pages/RoutingPage";
-import { AgentsPage } from "./pages/AgentsPage";
-import { DeploymentManifest, ProofsPage } from "./pages/ProofsPage";
+import type { DeploymentManifest } from "./pages/ProofsPage";
+
+const GuardianPage = lazy(() =>
+  import("./pages/GuardianPage").then((m) => ({ default: m.GuardianPage }))
+);
+const RoutingPage = lazy(() =>
+  import("./pages/RoutingPage").then((m) => ({ default: m.RoutingPage }))
+);
+const AgentsPage = lazy(() =>
+  import("./pages/AgentsPage").then((m) => ({ default: m.AgentsPage }))
+);
+const ProofsPage = lazy(() =>
+  import("./pages/ProofsPage").then((m) => ({ default: m.ProofsPage }))
+);
 
 const VALID_ROUTES: RoutePath[] = [
   "/",
@@ -18,7 +29,10 @@ const VALID_ROUTES: RoutePath[] = [
   "/proofs",
 ];
 
-function parseRoute(pathname: string): RoutePath {
+function parseRoute(pathname: string, search = ""): RoutePath {
+  if (new URLSearchParams(search).has("vault")) {
+    return "/proofs";
+  }
   return VALID_ROUTES.includes(pathname as RoutePath)
     ? (pathname as RoutePath)
     : "/";
@@ -26,13 +40,14 @@ function parseRoute(pathname: string): RoutePath {
 
 export default function App() {
   const [route, setRoute] = useState<RoutePath>(() =>
-    parseRoute(window.location.pathname)
+    parseRoute(window.location.pathname, window.location.search)
   );
   const [ledger, setLedger] = useState<number | null>(null);
   const [deployment, setDeployment] = useState<DeploymentManifest | null>(null);
 
   useEffect(() => {
-    const onPop = () => setRoute(parseRoute(window.location.pathname));
+    const onPop = () =>
+      setRoute(parseRoute(window.location.pathname, window.location.search));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -53,7 +68,7 @@ export default function App() {
   }, []);
 
   const navigate = (next: RoutePath) => {
-    if (next !== route) {
+    if (next !== route || window.location.search) {
       window.history.pushState({}, "", next);
       setRoute(next);
     }
@@ -69,23 +84,45 @@ export default function App() {
       <div className="app-shell">
         <Navbar currentRoute={route} onNavigate={navigate} ledger={ledger} />
 
-        {route === "/" && <LandingPage onNavigate={navigate} ledger={ledger} />}
-        {route === "/guardian" && (
-          <GuardianPage onNavigate={navigate} deployment={deployment} />
+        {route === "/" ? (
+          <LandingPage onNavigate={navigate} ledger={ledger} />
+        ) : (
+          <Suspense
+            fallback={
+              <main id="main-content" className="page-wrap">
+                <div className="container">
+                  <div className="panel page-skeleton">
+                    <div className="skeleton-bar" style={{ width: "34%" }} />
+                    <div
+                      className="skeleton-bar"
+                      style={{ width: "68%", height: 32 }}
+                    />
+                    <div className="skeleton-bar" style={{ width: "52%" }} />
+                  </div>
+                </div>
+              </main>
+            }
+          >
+            {route === "/guardian" && (
+              <GuardianPage onNavigate={navigate} deployment={deployment} />
+            )}
+            {route === "/routing" && (
+              <RoutingPage onNavigate={navigate} deployment={deployment} />
+            )}
+            {route === "/agents" && (
+              <AgentsPage onNavigate={navigate} deployment={deployment} />
+            )}
+            {route === "/proofs" && (
+              <ProofsPage
+                onNavigate={navigate}
+                deployment={deployment}
+                ledger={ledger}
+              />
+            )}
+          </Suspense>
         )}
-        {route === "/routing" && (
-          <RoutingPage onNavigate={navigate} deployment={deployment} />
-        )}
-        {route === "/agents" && (
-          <AgentsPage onNavigate={navigate} deployment={deployment} />
-        )}
-        {route === "/proofs" && (
-          <ProofsPage
-            onNavigate={navigate}
-            deployment={deployment}
-            ledger={ledger}
-          />
-        )}
+
+        <JudgeChecklist onNavigate={navigate} />
 
         <footer className="footer">
           <div className="container footer-inner">

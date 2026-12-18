@@ -10,6 +10,8 @@
   "scripts": {
     "test:contracts": "cargo test --workspace",
     "test:mpp": "npx tsx scripts/verify-mpp.ts",
+    "test:mcp": "npx tsx packages/mcp/src/index.ts --self-test",
+    "mcp": "npx tsx packages/mcp/src/index.ts",
     "build:contracts": "stellar contract build --optimize",
     "demo": "npx tsx scripts/demo-e2e.ts",
     "web": "npm --workspace @quasar/web run dev",

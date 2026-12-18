@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   Asset,
   Keypair,
@@ -9,6 +9,7 @@ import {
 import {
   GuardianKeypair,
   MuxedTransferReceipt,
+  OnChainVaultState,
   QuasarClient,
   RegisteredPasskey,
   createBrowserPasskey,
@@ -25,6 +26,30 @@ export interface LiveTxEntry {
   label: string;
   hash: string;
   timestamp: string;
+  sponsoredBy?: string;
+}
+
+export interface PaidInvoiceRecord {
+  invoiceId: string;
+  txHash: string;
+  muxedAddress: string;
+  ledger?: number;
+  amountXlm: string;
+  reconciledMuxedId?: string;
+}
+
+export interface JudgeMissions {
+  vaultDeployed: boolean;
+  passkeyOrDelegatePaid: boolean;
+  muxedInvoiceReconciled: boolean;
+  http402ChannelStreamed: boolean;
+  firewallOrKillSwitchTested: boolean;
+}
+
+export interface DelegatedWalletState {
+  address: string;
+  mode: "varial" | "browser";
+  keypair?: Keypair;
 }
 
 export interface LiveVaultSession {
@@ -38,6 +63,7 @@ export interface LiveVaultSession {
   agent: Keypair;
   guardian: GuardianKeypair;
   passkey: RegisteredPasskey | null;
+  delegate: DelegatedWalletState | null;
   balanceXlm: string;
   agentGranted: boolean;
   activeChannelId: bigint | null;
@@ -46,38 +72,67 @@ export interface LiveVaultSession {
   client: QuasarClient;
 }
 
+export interface MppCallTrace {
+  seq: number;
+  cumulativeXlm: string;
+  verifyMs: number;
+  escrowMode: string;
+  escrowVerifiedOnChain: boolean;
+  quantumPosture: string;
+  testnetLedger: number | null;
+  requestHeader: string;
+  receiptHeader: string;
+}
+
 interface SandboxContextValue {
   session: LiveVaultSession | null;
+  vaultOnChainState: OnChainVaultState | null;
+  gaslessEnabled: boolean;
+  setGaslessEnabled: (v: boolean) => void;
   busyStep: string | null;
   lastError: string | null;
   txHistory: LiveTxEntry[];
-  provisionLiveVault: (deployment: DeploymentManifest | null) => Promise<LiveVaultSession>;
+  paidInvoices: Record<string, PaidInvoiceRecord>;
+  missions: JudgeMissions;
+  provisionLiveVault: (
+    deployment: DeploymentManifest | null
+  ) => Promise<LiveVaultSession>;
+  resetLiveVault: () => void;
   refreshBalance: (target?: LiveVaultSession) => Promise<void>;
   registerPasskeyOnChain: (preferHardware: boolean) => Promise<string>;
   payWithPasskeyOnChain: () => Promise<string>;
+  registerDelegateOnChain: (preferExternalWallet: boolean) => Promise<string>;
+  payWithDelegateOnChain: () => Promise<string>;
   rotateLimitWithGuardianOnChain: () => Promise<string>;
   payMuxedInvoiceOnChain: (
     baseContract: string,
     virtualId: bigint
-  ) => Promise<{ txHash: string; muxedAddr: string; receipt: MuxedTransferReceipt | null }>;
-  openLiveChannelOnChain: () => Promise<{ txHash: string; channelId: bigint }>;
-  buyMppApiBatch: (calls?: number) => Promise<{
-    challengeHeader: string;
-    responses: {
-      seq: number;
-      cumulativeXlm: string;
-      verifyMs: number;
-      entropy: string;
-      receiptHeader: string;
-    }[];
+  ) => Promise<{
+    txHash: string;
+    muxedAddr: string;
+    receipt: MuxedTransferReceipt | null;
   }>;
-  closeLiveChannelOnChain: () => Promise<{ txHash: string; paidXlm: string; refundedXlm: string }>;
+  openLiveChannelOnChain: () => Promise<{ txHash: string; channelId: bigint }>;
+  buyMppApiBatch: (
+    calls?: number,
+    targetToScan?: string
+  ) => Promise<{
+    challengeHeader: string;
+    responses: MppCallTrace[];
+  }>;
+  markHttp402MissionComplete: () => void;
+  closeLiveChannelOnChain: () => Promise<{
+    txHash: string;
+    paidXlm: string;
+    refundedXlm: string;
+  }>;
   testRogueFirewallOnChain: () => Promise<string>;
   toggleKillSwitchOnChain: () => Promise<string>;
 }
 
 const SandboxContext = createContext<SandboxContextValue | null>(null);
 
+const STORAGE_KEY = "quasar.liveVault.v3";
 const DEFAULT_WASM_HASH =
   "78e3aa78b330fe6394645fa883ac28e60b1a550fb3a1ae4a3ac8decfdaab348a";
 const DEFAULT_CHANNEL_ID =
@@ -85,6 +140,38 @@ const DEFAULT_CHANNEL_ID =
 const DEFAULT_VENDOR_ID =
   "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B";
 const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
+
+const INITIAL_MISSIONS: JudgeMissions = {
+  vaultDeployed: false,
+  passkeyOrDelegatePaid: false,
+  muxedInvoiceReconciled: false,
+  http402ChannelStreamed: false,
+  firewallOrKillSwitchTested: false,
+};
+
+interface FreighterGlobal {
+  isConnected?: () => Promise<boolean | { isConnected: boolean }>;
+  requestAccess?: () => Promise<string | { address?: string; error?: string }>;
+  getAddress?: () => Promise<{ address?: string }>;
+  signAuthEntry?: (
+    entryXdr: string,
+    opts?: { address?: string; networkPassphrase?: string }
+  ) => Promise<string | { signedAuthEntry?: string | Uint8Array; error?: string }>;
+}
+
+function bytesToHex(b: Uint8Array): string {
+  return Array.from(b)
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
 
 async function fundFriendbot(pub: string): Promise<void> {
   const res = await fetch(
@@ -102,13 +189,181 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [session, setSession] = useState<LiveVaultSession | null>(null);
+  const [vaultOnChainState, setVaultOnChainState] =
+    useState<OnChainVaultState | null>(null);
+  const [gaslessEnabled, setGaslessState] = useState<boolean>(true);
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [txHistory, setTxHistory] = useState<LiveTxEntry[]>([]);
+  const [paidInvoices, setPaidInvoices] = useState<
+    Record<string, PaidInvoiceRecord>
+  >({});
+  const [missions, setMissions] = useState<JudgeMissions>(INITIAL_MISSIONS);
 
-  function recordTx(label: string, hash: string) {
+  function setGaslessEnabled(v: boolean) {
+    setGaslessState(v);
+    if (session) {
+      session.client.sponsorEndpoint = v ? "/api/sponsor" : undefined;
+    }
+  }
+
+  // Restore persisted Live Testnet Vault across page refreshes!
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved?.accountContractId || !saved?.feePayerSecret) return;
+
+      const gasless = saved.gaslessEnabled ?? true;
+      setGaslessState(gasless);
+
+      const client = new QuasarClient({
+        accountContractId: saved.accountContractId,
+        channelContractId: saved.channelContractId,
+        sponsorEndpoint: gasless ? "/api/sponsor" : undefined,
+      });
+
+      const delegate: DelegatedWalletState | null = saved.delegate
+        ? {
+            address: saved.delegate.address,
+            mode: saved.delegate.mode,
+            keypair: saved.delegate.secret
+              ? Keypair.fromSecret(saved.delegate.secret)
+              : undefined,
+          }
+        : null;
+
+      const restored: LiveVaultSession = {
+        accountContractId: saved.accountContractId,
+        channelContractId: saved.channelContractId,
+        vendorContractId: saved.vendorContractId,
+        xlmSac: saved.xlmSac || XLM_SAC,
+        feePayer: Keypair.fromSecret(saved.feePayerSecret),
+        payee: Keypair.fromSecret(saved.payeeSecret),
+        operator: Keypair.fromSecret(saved.operatorSecret),
+        agent: Keypair.fromSecret(saved.agentSecret),
+        guardian: {
+          publicKey: hexToBytes(saved.guardianPubHex),
+          secretKey: hexToBytes(saved.guardianSecHex),
+        },
+        // Hardware WebAuthn keyIds can be restored immediately
+        passkey: saved.hardwarePasskey
+          ? {
+              keyId: hexToBytes(saved.hardwarePasskey.keyIdHex),
+              publicKey65: hexToBytes(saved.hardwarePasskey.pubHex),
+              mode: "hardware",
+            }
+          : null,
+        delegate,
+        balanceXlm: saved.balanceXlm || "50.00",
+        agentGranted: saved.agentGranted ?? true,
+        activeChannelId:
+          saved.activeChannelId !== null && saved.activeChannelId !== undefined
+            ? BigInt(saved.activeChannelId)
+            : null,
+        channelCumulative: BigInt(saved.channelCumulative || "0"),
+        lastChannelSig: saved.lastChannelSigHex
+          ? hexToBytes(saved.lastChannelSigHex)
+          : null,
+        client,
+      };
+
+      setSession(restored);
+      if (Array.isArray(saved.txHistory)) setTxHistory(saved.txHistory);
+      if (saved.paidInvoices) setPaidInvoices(saved.paidInvoices);
+      if (saved.missions) setMissions({ ...INITIAL_MISSIONS, ...saved.missions });
+
+      // Refresh live balance & contract state in the background
+      client
+        .inspectVaultState(restored.xlmSac, restored.agent.rawPublicKey())
+        .then((st) => {
+          setVaultOnChainState(st);
+          const bal = (Number(st.balanceStroops) / 1e7).toFixed(2);
+          setSession((cur) =>
+            cur
+              ? {
+                  ...cur,
+                  balanceXlm: bal,
+                  agentGranted: st.agentSession !== null,
+                }
+              : cur
+          );
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore corrupt localStorage entries
+    }
+  }, []);
+
+  // Persist whenever session or progress updates
+  useEffect(() => {
+    if (!session) return;
+    try {
+      const payload = {
+        accountContractId: session.accountContractId,
+        channelContractId: session.channelContractId,
+        vendorContractId: session.vendorContractId,
+        xlmSac: session.xlmSac,
+        feePayerSecret: session.feePayer.secret(),
+        payeeSecret: session.payee.secret(),
+        operatorSecret: session.operator.secret(),
+        agentSecret: session.agent.secret(),
+        guardianPubHex: bytesToHex(session.guardian.publicKey),
+        guardianSecHex: bytesToHex(session.guardian.secretKey),
+        hardwarePasskey:
+          session.passkey?.mode === "hardware"
+            ? {
+                keyIdHex: bytesToHex(session.passkey.keyId),
+                pubHex: bytesToHex(session.passkey.publicKey65),
+              }
+            : null,
+        delegate: session.delegate
+          ? {
+              address: session.delegate.address,
+              mode: session.delegate.mode,
+              secret: session.delegate.keypair?.secret(),
+            }
+          : null,
+        balanceXlm: session.balanceXlm,
+        agentGranted: session.agentGranted,
+        activeChannelId:
+          session.activeChannelId !== null
+            ? session.activeChannelId.toString()
+            : null,
+        channelCumulative: session.channelCumulative.toString(),
+        lastChannelSigHex: session.lastChannelSig
+          ? bytesToHex(session.lastChannelSig)
+          : null,
+        gaslessEnabled,
+        txHistory: txHistory.slice(0, 15),
+        paidInvoices,
+        missions,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [session, gaslessEnabled, txHistory, paidInvoices, missions]);
+
+  function resetLiveVault() {
+    localStorage.removeItem(STORAGE_KEY);
+    setSession(null);
+    setVaultOnChainState(null);
+    setTxHistory([]);
+    setPaidInvoices({});
+    setMissions(INITIAL_MISSIONS);
+    setLastError(null);
+  }
+
+  function recordTx(label: string, hash: string, sponsoredBy?: string) {
     setTxHistory((prev) => [
-      { label, hash, timestamp: new Date().toLocaleTimeString() },
+      {
+        label,
+        hash,
+        timestamp: new Date().toLocaleTimeString(),
+        sponsoredBy,
+      },
       ...prev,
     ]);
   }
@@ -116,9 +371,21 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   async function refreshBalance(target?: LiveVaultSession) {
     const s = target ?? session;
     if (!s) return;
-    const stroops = await s.client.getBalance(s.xlmSac, s.accountContractId);
-    const formatted = (Number(stroops) / 1e7).toFixed(2);
-    setSession((cur) => (cur ? { ...cur, balanceXlm: formatted } : cur));
+    const st = await s.client.inspectVaultState(
+      s.xlmSac,
+      s.agent.rawPublicKey()
+    );
+    setVaultOnChainState(st);
+    const formatted = (Number(st.balanceStroops) / 1e7).toFixed(2);
+    setSession((cur) =>
+      cur
+        ? {
+            ...cur,
+            balanceXlm: formatted,
+            agentGranted: st.agentSession !== null,
+          }
+        : cur
+    );
   }
 
   async function provisionLiveVault(
@@ -126,7 +393,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   ): Promise<LiveVaultSession> {
     setLastError(null);
     try {
-      setBusyStep("Generating ML-DSA-65 Guardian & funding Testnet accounts via Friendbot...");
+      setBusyStep(
+        "Generating ML-DSA-65 Guardian & funding Testnet accounts via Friendbot..."
+      );
       const feePayer = Keypair.random();
       const payee = Keypair.random();
       const operator = Keypair.random();
@@ -145,7 +414,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       const vendorContractId =
         deployment?.contracts.vendorContract || DEFAULT_VENDOR_ID;
 
-      setBusyStep("Deploying your personal QuasarAccount (C...) on Stellar Testnet...");
+      setBusyStep(
+        "Deploying your personal QuasarAccount (C...) on Stellar Testnet..."
+      );
       const deployed = await QuasarClient.deployAccountFromWasmHash({
         wasmHashHex,
         guardianPublicKey1952: guardian.publicKey,
@@ -157,9 +428,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       const client = new QuasarClient({
         accountContractId: deployed.contractId,
         channelContractId,
+        sponsorEndpoint: gaslessEnabled ? "/api/sponsor" : undefined,
       });
 
-      setBusyStep("Funding vault with 50 XLM & configuring ML-DSA-65 policies on-chain...");
+      setBusyStep(
+        "Funding vault with 50 XLM & configuring ML-DSA-65 policies on-chain..."
+      );
       const fundRes = await client.invoke(
         XLM_SAC,
         "transfer",
@@ -174,12 +448,14 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         ],
         feePayer
       );
-      recordTx("Fund Vault (50 XLM)", fundRes.hash);
+      recordTx("Fund Vault (50 XLM)", fundRes.hash, fundRes.sponsoredBy);
 
-      const gSigner = [{ kind: "guardian" as const, secretKey: guardian.secretKey }];
+      const gSigner = [
+        { kind: "guardian" as const, secretKey: guardian.secretKey },
+      ];
 
       const chTx = await client.setChannel(channelContractId, feePayer, gSigner);
-      recordTx("Guardian set_channel (ML-DSA-65)", chTx.hash);
+      recordTx("Guardian set_channel (ML-DSA-65)", chTx.hash, chTx.sponsoredBy);
 
       const limTx = await client.setOperatorLimit(
         XLM_SAC,
@@ -191,7 +467,11 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         feePayer,
         gSigner
       );
-      recordTx("Guardian set_operator_limit (ML-DSA-65)", limTx.hash);
+      recordTx(
+        "Guardian set_operator_limit (ML-DSA-65)",
+        limTx.hash,
+        limTx.sponsoredBy
+      );
 
       const nowSecs = BigInt(Math.floor(Date.now() / 1000));
       const grantTx = await client.grantAgent(
@@ -209,9 +489,15 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         feePayer,
         gSigner
       );
-      recordTx("Guardian grant_agent (ML-DSA-65)", grantTx.hash);
+      recordTx(
+        "Guardian grant_agent (ML-DSA-65)",
+        grantTx.hash,
+        grantTx.sponsoredBy
+      );
 
-      const stroops = await client.getBalance(XLM_SAC, deployed.contractId);
+      const st = await client.inspectVaultState(XLM_SAC, agent.rawPublicKey());
+      setVaultOnChainState(st);
+
       const created: LiveVaultSession = {
         accountContractId: deployed.contractId,
         channelContractId,
@@ -223,7 +509,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         agent,
         guardian,
         passkey: null,
-        balanceXlm: (Number(stroops) / 1e7).toFixed(2),
+        delegate: null,
+        balanceXlm: (Number(st.balanceStroops) / 1e7).toFixed(2),
         agentGranted: true,
         activeChannelId: null,
         channelCumulative: 0n,
@@ -231,6 +518,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         client,
       };
       setSession(created);
+      setMissions((m) => ({ ...m, vaultDeployed: true }));
       return created;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -254,14 +542,20 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         ? await createBrowserPasskey()
         : await createSoftwarePasskey("quasar-browser-op");
 
-      setBusyStep("Registering secp256r1 Passkey on Stellar Testnet via ML-DSA-65 Guardian...");
+      setBusyStep(
+        "Registering secp256r1 Passkey on Stellar Testnet via ML-DSA-65 Guardian..."
+      );
       const res = await session.client.setPasskey(
         pk.keyId,
         pk.publicKey65,
         session.feePayer,
         [{ kind: "guardian", secretKey: session.guardian.secretKey }]
       );
-      recordTx(`Register ${pk.mode} Passkey (ML-DSA-65)`, res.hash);
+      recordTx(
+        `Register ${pk.mode} Passkey (ML-DSA-65)`,
+        res.hash,
+        res.sponsoredBy
+      );
       setSession((cur) => (cur ? { ...cur, passkey: pk } : cur));
       return res.hash;
     } catch (err) {
@@ -297,7 +591,136 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           },
         ]
       );
-      recordTx("WebAuthn Passkey Transfer (0.25 XLM)", res.hash);
+      recordTx(
+        "WebAuthn Passkey Transfer (0.25 XLM)",
+        res.hash,
+        res.sponsoredBy
+      );
+      setMissions((m) => ({ ...m, passkeyOrDelegatePaid: true }));
+      await refreshBalance();
+      return res.hash;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(msg);
+      throw err;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function registerDelegateOnChain(
+    preferExternalWallet: boolean
+  ): Promise<string> {
+    if (!session) throw new Error("Deploy a live Testnet vault first.");
+    setLastError(null);
+    try {
+      let del: DelegatedWalletState;
+      const freighter = (
+        window as unknown as { freighterApi?: FreighterGlobal }
+      ).freighterApi;
+
+      if (preferExternalWallet) {
+        if (!freighter || !freighter.requestAccess) {
+          throw new Error(
+            "Varial / Freighter extension not detected. Click 'Register Instant G... Delegate' right next to it to test Protocol 27 without an extension."
+          );
+        }
+        setBusyStep("Connecting Varial / Freighter Stellar wallet...");
+        const access = await freighter.requestAccess();
+        const addr =
+          typeof access === "string" ? access : access?.address || "";
+        if (!addr || !addr.startsWith("G")) {
+          throw new Error("Wallet did not return a G... Stellar public key.");
+        }
+        await fundFriendbot(addr).catch(() => {});
+        del = { address: addr, mode: "varial" };
+      } else {
+        setBusyStep(
+          "Creating & funding browser G... account via Friendbot for Protocol 27 delegation..."
+        );
+        const kp = Keypair.random();
+        await fundFriendbot(kp.publicKey());
+        del = { address: kp.publicKey(), mode: "browser", keypair: kp };
+      }
+
+      setBusyStep(
+        `Registering Protocol 27 Delegate (${del.address.slice(0, 6)}...) via ML-DSA-65 Guardian...`
+      );
+      const res = await session.client.setDelegate(
+        del.address,
+        true,
+        session.feePayer,
+        [{ kind: "guardian", secretKey: session.guardian.secretKey }]
+      );
+      recordTx(
+        `Register P27 Delegate (${del.mode})`,
+        res.hash,
+        res.sponsoredBy
+      );
+      setSession((cur) => (cur ? { ...cur, delegate: del } : cur));
+      return res.hash;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(msg);
+      throw err;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function payWithDelegateOnChain(): Promise<string> {
+    if (!session || !session.delegate) {
+      throw new Error("Register a Protocol 27 Delegate wallet first.");
+    }
+    const del = session.delegate;
+    setLastError(null);
+    try {
+      setBusyStep(
+        "Signing Protocol 27 AddressWithDelegates transfer (0.25 XLM)..."
+      );
+      const freighter = (
+        window as unknown as { freighterApi?: FreighterGlobal }
+      ).freighterApi;
+
+      const res = await session.client.transferFromAccount(
+        session.xlmSac,
+        session.payee.publicKey(),
+        2_500_000n,
+        session.feePayer,
+        [
+          {
+            kind: "delegated",
+            address: del.address,
+            keypair: del.keypair,
+            signCallback:
+              del.mode === "varial" && freighter?.signAuthEntry
+                ? async (preimage) => {
+                    const out = await freighter.signAuthEntry!(
+                      preimage.toXDR("base64"),
+                      {
+                        address: del.address,
+                        networkPassphrase: Networks.TESTNET,
+                      }
+                    );
+                    const raw =
+                      typeof out === "string"
+                        ? out
+                        : out?.signedAuthEntry || "";
+                    if (raw instanceof Uint8Array) return raw;
+                    return Uint8Array.from(atob(String(raw)), (c) =>
+                      c.charCodeAt(0)
+                    );
+                  }
+                : undefined,
+          },
+        ]
+      );
+      recordTx(
+        "Protocol 27 Delegated Transfer (0.25 XLM)",
+        res.hash,
+        res.sponsoredBy
+      );
+      setMissions((m) => ({ ...m, passkeyOrDelegatePaid: true }));
       await refreshBalance();
       return res.hash;
     } catch (err) {
@@ -313,7 +736,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
     try {
-      setBusyStep("Signing set_operator_limit with FIPS 204 ML-DSA-65 on Stellar Testnet...");
+      setBusyStep(
+        "Signing set_operator_limit with FIPS 204 ML-DSA-65 on Stellar Testnet..."
+      );
       const res = await session.client.setOperatorLimit(
         session.xlmSac,
         {
@@ -324,7 +749,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         session.feePayer,
         [{ kind: "guardian", secretKey: session.guardian.secretKey }]
       );
-      recordTx("ML-DSA-65 Guardian Policy Update", res.hash);
+      recordTx(
+        "ML-DSA-65 Guardian Policy Update",
+        res.hash,
+        res.sponsoredBy
+      );
+      await refreshBalance();
       return res.hash;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -339,9 +769,10 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
     try {
-      // Ensure baseContract is allowlisted if user entered a custom C... contract
       if (baseContract !== session.vendorContractId) {
-        setBusyStep("Allowlisting custom vendor contract via ML-DSA-65 Guardian...");
+        setBusyStep(
+          "Allowlisting custom vendor contract via ML-DSA-65 Guardian..."
+        );
         const nowSecs = BigInt(Math.floor(Date.now() / 1000));
         const gRes = await session.client.grantAgent(
           session.agent.rawPublicKey(),
@@ -362,11 +793,17 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           session.feePayer,
           [{ kind: "guardian", secretKey: session.guardian.secretKey }]
         );
-        recordTx("Allowlist Custom Vendor (ML-DSA-65)", gRes.hash);
+        recordTx(
+          "Allowlist Custom Vendor (ML-DSA-65)",
+          gRes.hash,
+          gRes.sponsoredBy
+        );
       }
 
       const muxedAddr = encodeMuxedContract(baseContract, virtualId);
-      setBusyStep(`Paying 0.5 XLM to CAP-0084 W... Invoice #${virtualId} on Testnet...`);
+      setBusyStep(
+        `Paying 0.5 XLM to CAP-0084 W... Invoice #${virtualId} on Testnet...`
+      );
       const tx = await session.client.transferFromAccount(
         session.xlmSac,
         muxedAddr,
@@ -374,10 +811,32 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         session.feePayer,
         [{ kind: "agent", keypair: session.agent }]
       );
-      recordTx(`Agent W... Invoice #${virtualId} (0.5 XLM)`, tx.hash);
+      recordTx(
+        `Agent W... Invoice #${virtualId} (0.5 XLM)`,
+        tx.hash,
+        tx.sponsoredBy
+      );
 
-      setBusyStep("Reconciling on-chain SAC to_muxed_id event from Soroban RPC...");
+      setBusyStep(
+        "Reconciling on-chain SAC to_muxed_id event from Soroban RPC..."
+      );
       const receipt = await session.client.reconcileMuxedTransfer(tx.hash);
+
+      const idStr = virtualId.toString();
+      setPaidInvoices((prev) => ({
+        ...prev,
+        [idStr]: {
+          invoiceId: idStr,
+          txHash: tx.hash,
+          muxedAddress: muxedAddr,
+          ledger: receipt?.ledger ?? tx.ledger,
+          amountXlm: receipt
+            ? (Number(receipt.amount) / 1e7).toFixed(2)
+            : "0.50",
+          reconciledMuxedId: receipt ? receipt.toMuxedId.toString() : idStr,
+        },
+      }));
+      setMissions((m) => ({ ...m, muxedInvoiceReconciled: true }));
       await refreshBalance();
       return { txHash: tx.hash, muxedAddr, receipt };
     } catch (err) {
@@ -393,7 +852,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
     try {
-      setBusyStep("Escrowing 5.0 XLM into QuasarChannel on Stellar Testnet...");
+      setBusyStep(
+        "Escrowing 5.0 XLM into QuasarChannel on Stellar Testnet..."
+      );
       const tx = await session.client.openChannel(
         session.payee.publicKey(),
         session.xlmSac,
@@ -404,7 +865,11 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         [{ kind: "agent", keypair: session.agent }]
       );
       const channelId = BigInt(tx.returnValue as bigint | number | string);
-      recordTx(`Open Channel #${channelId} (5.0 XLM Escrow)`, tx.hash);
+      recordTx(
+        `Open Channel #${channelId} (5.0 XLM Escrow)`,
+        tx.hash,
+        tx.sponsoredBy
+      );
       setSession((cur) =>
         cur
           ? {
@@ -426,7 +891,11 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }
 
-  async function buyMppApiBatch(calls = 5) {
+  function markHttp402MissionComplete() {
+    setMissions((m) => ({ ...m, http402ChannelStreamed: true }));
+  }
+
+  async function buyMppApiBatch(calls = 5, targetToScan?: string) {
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     if (session.activeChannelId === null) {
       throw new Error("Open a live payment channel on Testnet first.");
@@ -436,14 +905,17 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     setLastError(null);
     try {
-      setBusyStep("Negotiating HTTP 402 Payment Required challenge with /api/mpp...");
+      setBusyStep(
+        "Negotiating HTTP 402 Payment Required challenge (mode=onchain)..."
+      );
       const chContract = session.channelContractId;
       const chId = session.activeChannelId;
+      const scanTarget = targetToScan || session.accountContractId;
 
-      // 1. Real unauthenticated request -> HTTP 402 + WWW-Authenticate
-      const probe = await fetch(
-        `/api/mpp?channelContract=${encodeURIComponent(chContract)}`
-      );
+      const query = `?channelContract=${encodeURIComponent(
+        chContract
+      )}&mode=onchain&target=${encodeURIComponent(scanTarget)}`;
+      const probe = await fetch(`/api/mpp${query}`);
       const challengeHeader =
         probe.headers.get("WWW-Authenticate") ||
         `HTTP ${probe.status} Payment Required`;
@@ -452,19 +924,17 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       let cumulative = session.channelCumulative;
       let latestSig: Uint8Array | null = session.lastChannelSig;
 
-      const responses: {
-        seq: number;
-        cumulativeXlm: string;
-        verifyMs: number;
-        entropy: string;
-        receiptHeader: string;
-      }[] = [];
+      const responses: MppCallTrace[] = [];
 
-      setBusyStep(`Streaming ${calls} signed MPP off-chain vouchers to /api/mpp...`);
+      setBusyStep(
+        `Streaming ${calls} on-chain escrow-verified MPP vouchers to /api/mpp...`
+      );
       for (let i = 0; i < calls; i++) {
-        cumulative += 1_000_000n; // 0.1 XLM per API call
+        cumulative += 1_000_000n;
         if (cumulative > 50_000_000n) {
-          throw new Error("Channel deposit (5.0 XLM) fully consumed — close & settle on-chain!");
+          throw new Error(
+            "Channel deposit (5.0 XLM) fully consumed — close & settle on-chain!"
+          );
         }
         const sig = signChannelCommitment(
           chContract,
@@ -476,8 +946,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         latestSig = sig;
         const sigHex = Buffer.from(sig).toString("hex");
 
-        const authHeader = `Payment channelContract="${chContract}", channelId="${chId}", cumulative="${cumulative}", publicKey="${pubHex}", signature="${sigHex}"`;
-        const paidRes = await fetch("/api/mpp", {
+        const authHeader = `Payment mode="onchain", channelContract="${chContract}", channelId="${chId}", cumulative="${cumulative}", publicKey="${pubHex}", signature="${sigHex}"`;
+        const paidRes = await fetch(`/api/mpp${query}`, {
           headers: { Authorization: authHeader },
         });
         const body = await paidRes.json();
@@ -488,8 +958,14 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           seq: body.receipt.callSequence,
           cumulativeXlm: body.receipt.cumulativeXlm,
           verifyMs: body.receipt.verifyMs,
-          entropy: body.data.quantumEntropy256,
-          receiptHeader: paidRes.headers.get("Payment-Receipt") || "verified",
+          escrowMode: body.receipt.mode || "onchain",
+          escrowVerifiedOnChain: Boolean(body.receipt.escrowVerifiedOnChain),
+          quantumPosture:
+            body.data?.quantumAudit?.posture || "POST_QUANTUM_READY",
+          testnetLedger: body.data?.stellarTestnet?.sequence ?? null,
+          requestHeader: authHeader,
+          receiptHeader:
+            paidRes.headers.get("Payment-Receipt") || 'verified="true"',
         });
       }
 
@@ -502,6 +978,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           : cur
       );
+      setMissions((m) => ({ ...m, http402ChannelStreamed: true }));
       return { challengeHeader, responses };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -524,7 +1001,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       const chId = session.activeChannelId;
       const cumulative = session.channelCumulative;
-      setBusyStep(`Settling Channel #${chId} on Stellar Testnet & refunding remainder...`);
+      setBusyStep(
+        `Settling Channel #${chId} on Stellar Testnet & refunding remainder...`
+      );
       const tx = await session.client.closeChannel(
         chId,
         cumulative,
@@ -535,7 +1014,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       const refundedXlm = (Number(50_000_000n - cumulative) / 1e7).toFixed(2);
       recordTx(
         `Close Channel #${chId} (${paidXlm} XLM paid, ${refundedXlm} XLM refunded)`,
-        tx.hash
+        tx.hash,
+        tx.sponsoredBy
       );
       setSession((cur) =>
         cur
@@ -561,7 +1041,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   async function testRogueFirewallOnChain(): Promise<string> {
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
-    setBusyStep("Submitting unauthorized Agent transfer against live Soroban Testnet RPC...");
+    setBusyStep(
+      "Submitting unauthorized Agent transfer against live Soroban Testnet RPC..."
+    );
     try {
       const rogue = Keypair.random();
       await session.client.transferFromAccount(
@@ -574,6 +1056,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       throw new Error("Unexpected: rogue transfer should have been rejected!");
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
+      setMissions((m) => ({ ...m, firewallOrKillSwitchTested: true }));
       return `REJECTED LIVE BY STELLAR TESTNET RPC: ${raw}`;
     } finally {
       setBusyStep(null);
@@ -585,17 +1068,27 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       if (session.agentGranted) {
-        setBusyStep("Executing Operator revoke_agent() kill switch on Stellar Testnet...");
+        setBusyStep(
+          "Executing Operator revoke_agent() kill switch on Stellar Testnet..."
+        );
         const tx = await session.client.revokeAgent(
           session.agent.rawPublicKey(),
           session.feePayer,
           [{ kind: "operator", keypair: session.operator }]
         );
-        recordTx("Operator Kill Switch (revoke_agent)", tx.hash);
+        recordTx(
+          "Operator Kill Switch (revoke_agent)",
+          tx.hash,
+          tx.sponsoredBy
+        );
         setSession((cur) => (cur ? { ...cur, agentGranted: false } : cur));
+        setMissions((m) => ({ ...m, firewallOrKillSwitchTested: true }));
+        await refreshBalance();
         return tx.hash;
       } else {
-        setBusyStep("Re-granting scoped Agent session on Testnet via ML-DSA-65 Guardian...");
+        setBusyStep(
+          "Re-granting scoped Agent session on Testnet via ML-DSA-65 Guardian..."
+        );
         const nowSecs = BigInt(Math.floor(Date.now() / 1000));
         const tx = await session.client.grantAgent(
           session.agent.rawPublicKey(),
@@ -612,8 +1105,13 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           session.feePayer,
           [{ kind: "guardian", secretKey: session.guardian.secretKey }]
         );
-        recordTx("Guardian Re-Grant Agent (ML-DSA-65)", tx.hash);
+        recordTx(
+          "Guardian Re-Grant Agent (ML-DSA-65)",
+          tx.hash,
+          tx.sponsoredBy
+        );
         setSession((cur) => (cur ? { ...cur, agentGranted: true } : cur));
+        await refreshBalance();
         return tx.hash;
       }
     } catch (err) {
@@ -629,17 +1127,26 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     <SandboxContext.Provider
       value={{
         session,
+        vaultOnChainState,
+        gaslessEnabled,
+        setGaslessEnabled,
         busyStep,
         lastError,
         txHistory,
+        paidInvoices,
+        missions,
         provisionLiveVault,
+        resetLiveVault,
         refreshBalance,
         registerPasskeyOnChain,
         payWithPasskeyOnChain,
+        registerDelegateOnChain,
+        payWithDelegateOnChain,
         rotateLimitWithGuardianOnChain,
         payMuxedInvoiceOnChain,
         openLiveChannelOnChain,
         buyMppApiBatch,
+        markHttp402MissionComplete,
         closeLiveChannelOnChain,
         testRogueFirewallOnChain,
         toggleKillSwitchOnChain,

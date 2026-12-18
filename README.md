@@ -11,11 +11,12 @@
 [![Soroban SDK](https://img.shields.io/badge/Soroban_SDK-30.0.0-111111?style=for-the-badge&logo=rust&logoColor=white)](https://developers.stellar.org/)
 [![CAP-0087](https://img.shields.io/badge/CAP--0087-ML--DSA--65-111111?style=for-the-badge)](https://stellar.org/blog/developers/bell-protocol-30-upgrade-guide)
 [![CAP-0084](https://img.shields.io/badge/CAP--0084-W..._Muxed-111111?style=for-the-badge)](https://stellar.org/blog/developers/bell-protocol-30-upgrade-guide)
+[![MCP Server](https://img.shields.io/badge/AI_Agent_MCP-@quasar%2Fmcp-111111?style=for-the-badge)](./packages/mcp)
 [![Tests](https://img.shields.io/badge/Tests-15%2F15_%2B_Proptest_Fuzz-111111?style=for-the-badge)](./contracts)
 
 <br/>
 
-**[Live Web App](https://quasar-stellar.pages.dev)** · **[Guardian & Passkey Vault](https://quasar-stellar.pages.dev/guardian)** · **[W-Muxed Invoice Payer](https://quasar-stellar.pages.dev/routing)** · **[HTTP 402 MPP Agent Stream](https://quasar-stellar.pages.dev/agents)** · **[Live Testnet Proofs](https://quasar-stellar.pages.dev/proofs)**
+**[Live Web App](https://quasar-stellar.pages.dev)** · **[Guardian & Passkey Vault](https://quasar-stellar.pages.dev/guardian)** · **[W-Muxed Invoice Ledger](https://quasar-stellar.pages.dev/routing)** · **[HTTP 402 MPP Agent Stream](https://quasar-stellar.pages.dev/agents)** · **[Live Vault Inspector & Proofs](https://quasar-stellar.pages.dev/proofs)**
 
 </div>
 
@@ -25,14 +26,15 @@
 
 **Quasar** works like a **quantum-safe corporate bank account with programmable spending cards** for teams and autonomous AI agents on Stellar.
 
-Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-or-nothing control. With **Protocol 30 ("Bell")** and **Protocol 27 ("Zipper")**, Stellar introduced native post-quantum lattice signature verification (**CAP-0087 `ML-DSA`**) for Soroban smart accounts (`C...`), muxed contract addresses (**CAP-0084 `W...`**), and native delegated account auth (`delegate_auth`). Quasar unites all of these with a **live serverless HTTP `402 Payment Required` (MPP) streaming channel**:
+Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-or-nothing control. With **Protocol 30 ("Bell")** and **Protocol 27 ("Zipper")**, Stellar introduced native post-quantum lattice signature verification (**CAP-0087 `ML-DSA`**) for Soroban smart accounts (`C...`), muxed contract addresses (**CAP-0084 `W...`**), and native delegated account auth (`delegate_auth`). Quasar unites all of these with an **on-chain RPC escrow-verified HTTP `402 Payment Required` (MPP) edge server**, a **gasless Fee-Bump relayer (`/api/sponsor`)**, and a **plug-and-play AI Agent MCP Server (`@quasar/mcp`)**:
 
 | Pillar | Stellar Primitives | What It Delivers |
 |---|---|---|
 | **Guardian Root** | **CAP-0087 `ML-DSA-65`** (`env.crypto().ml_dsa_65_verify`) | NIST FIPS 204 post-quantum root key (`1,952B` pubkey, `3,309B` sig, `quasar:guardian:v1` domain context) controlling policy, rotation, and upgrades. |
-| **Operator Tier** | **WebAuthn `secp256r1` Passkeys** + **Protocol 27 `delegate_auth`** + **Ed25519** | Daily operations via TouchID / FaceID / Windows Hello Passkeys or delegated external accounts, bounded by rolling token limits + an instant **`revoke_agent` kill switch**. |
+| **Operator Tier** | **WebAuthn `secp256r1` Passkeys** + **Protocol 27 `delegate_auth`** + **Ed25519** | Daily operations via TouchID / FaceID / Windows Hello Passkeys or delegated Varial / Freighter `G...` wallets, bounded by rolling token limits + an instant **`revoke_agent` kill switch**. |
 | **Agent Spend Firewall** | **Custom `__check_auth`** + **CAP-0084 `W...`** + **Deposit Matching** | Scoped session keys locked to one token, rolling window cap, expiry, exact channel-deposit matching, and base-address allowlists (automatically de-muxing `W...` invoices and reconciling `to_muxed_id` SAC events). |
-| **HTTP 402 MPP Channels** | **`QuasarChannel` v2** (`network_id`-bound commitments) + **`/api/mpp`** | Agents negotiate real HTTP `402 Payment Required` (`WWW-Authenticate: Payment`), stream off-chain Ed25519 vouchers in `<1 ms` per call, and settle on-chain in 1 close tx with automatic refund. |
+| **HTTP 402 MPP & RPC Escrow** | **`QuasarChannel` v2** + **`/api/mpp`** (`getLedgerEntries`) | Agents negotiate real HTTP `402 Payment Required`, stream network-bound Ed25519 vouchers verified against live Soroban persistent storage (`Channel(id)` deposit, expiry, commitment key & monotonicity), and settle in 1 close tx. |
+| **Gasless Sponsor & MCP** | **`FeeBumpTransaction` (`/api/sponsor`)** + **`@quasar/mcp`** | Edge relayer wraps inner signed transactions in `ENVELOPE_TYPE_TX_FEE_BUMP`, while `@quasar/mcp` lets Claude, Cursor, or Antigravity spend safely from a scoped Agent key. |
 
 ---
 
@@ -42,24 +44,25 @@ Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-
 flowchart LR
     G["Guardian<br/>ML-DSA-65 (CAP-0087)<br/>Root Policy & Upgrades"] -->|Full Control| QA
     O["Operator<br/>WebAuthn Passkey / P27 Delegate / Ed25519<br/>Rolling Caps + Kill Switch"] -->|Bounded Spend & Revoke| QA
-    A["AI Agent<br/>Scoped Session Key<br/>Token + Window + Allowlist"] -->|Firewall Checked| QA
+    A["AI Agent / @quasar/mcp<br/>Scoped Session Key<br/>Token + Window + Allowlist"] -->|Firewall + /api/sponsor Fee-Bump| QA
 
-    QA["QuasarAccount (C...)<br/>Custom __check_auth"] -->|Pay + Reconcile to_muxed_id| W["Vendor Contract (W...)<br/>CAP-0084 Virtual Invoice #42"]
+    QA["QuasarAccount (C...)<br/>Custom __check_auth"] -->|Pay + Reconcile to_muxed_id| W["Vendor Contract (W...)<br/>CAP-0084 Virtual Invoices"]
     QA -->|Exact-Matched Escrow| QC["QuasarChannel v2 (C...)<br/>Network-Bound Vouchers"]
-    A -.->|HTTP 402 Payment Header| MPP["/api/mpp Edge Server<br/>Sub-ms Ed25519 Verify"]
-    QC -->|1-Tx Close & Pay| MPP
-    QC -.->|Automatic Remainder Refund| QA
+    A -.->|HTTP 402 Payment Header| MPP["/api/mpp Edge Server<br/>Ed25519 + Soroban getLedgerEntries"]
+    QC -.->|Live Escrow Verification| MPP
+    QC -->|1-Tx Close & Pay + Refund| QA
 ```
 
 ---
 
-## Live Interactive Browser Experience (Zero Wallet Extension Required)
+## Live Interactive Browser Experience (Zero Extension Required, Gasless Enabled)
 
-Visit **[https://quasar-stellar.pages.dev](https://quasar-stellar.pages.dev)** and click **"Deploy My Live Testnet Vault"** on any feature page:
-1. Auto-funds fresh Testnet accounts via Friendbot and deploys **your own personal `QuasarAccount` (`C...`)** on Stellar Testnet in ~15 seconds via `Operation.createCustomContract`, funded with **50 XLM**.
-2. **Guardian & Passkeys (`/guardian`):** Register your **real device WebAuthn Passkey** (TouchID / FaceID / Windows Hello) on Stellar Testnet via an ML-DSA-65 Guardian tx, then execute a live Passkey-signed XLM transfer on-chain.
-3. **W-Muxed Invoicing (`/routing`):** Pay any CAP-0084 `W...` virtual invoice live on Testnet and watch Soroban RPC reconcile the real `to_muxed_id` Stellar Asset Contract event automatically.
-4. **HTTP 402 MPP Streaming (`/agents`):** Negotiate a real `HTTP 402 Payment Required` challenge against `https://quasar-stellar.pages.dev/api/mpp`, stream 5 paid API calls with signed `quasar-channel-v2` vouchers, settle & close the channel on-chain, test live Soroban RPC rogue-transfer rejection, and trigger the on-chain Operator kill switch.
+Visit **[https://quasar-stellar.pages.dev](https://quasar-stellar.pages.dev)**, open the **Judge Tour (0/5)** checklist in the bottom-right corner, and click **"Deploy My Live Testnet Vault"** on any feature page:
+1. Auto-funds fresh Testnet accounts, deploys **your personal `QuasarAccount` (`C...`)** on Stellar Testnet funded with **50 XLM**, persists it across refreshes, and routes transactions through **`/api/sponsor` Gasless Fee-Bumps**.
+2. **Guardian, Passkeys & P27 Delegation (`/guardian`):** View live 3-tier rolling spend meters, register a **device WebAuthn Passkey** (TouchID / FaceID / Windows Hello) or connect **Varial / Freighter (or 1-click browser `G...` delegate)** via **Protocol 27 `AddressWithDelegates`**, and execute live bounded XLM transfers.
+3. **CFO W-Muxed Invoice Ledger (`/routing`):** Settle multiple virtual invoices (`#42`, `#108`, `#9001`, `#7777`) sharing one base `C...` vendor contract and watch each row flip from `UNPAID` to `PAID · to_muxed_id=<id>` via live Soroban SAC event reconciliation.
+4. **HTTP 402 MPP & Wire Inspector (`/agents`):** Benchmark `<15 ms` off-chain vouchers against `~5,200 ms` on-chain calls, inspect live `402 WWW-Authenticate` / `Authorization: Payment` / `Payment-Receipt` wire headers + Quantum-Risk Posture scans, verify live Soroban RPC rogue-transfer blocks, and trigger the Operator kill switch.
+5. **Live Any-Vault Inspector & MCP (`/proofs`):** Query any `C...` vault on Stellar Testnet (or share `/proofs?vault=C...`) to inspect its live XLM balance, 1,952-byte ML-DSA-65 Guardian SHA-256 fingerprint, spend windows, and contract events, or copy the `@quasar/mcp` config for Claude / Cursor.
 
 ---
 
@@ -109,13 +112,19 @@ stellar contract build --optimize
 ```
 Outputs `target/wasm32v1-none/release/quasar_account.wasm` (`23.4 KB`) and `quasar_channel.wasm` (`7.7 KB`).
 
-### 3. Run the 9-Step Live Stellar Testnet Proof (One Command)
+### 3. Verify Edge Services (`/api/mpp` + `/api/sponsor`) & AI Agent MCP Server
 ```bash
 npm install
+npm run test:mpp
+npm run test:mcp
+```
+
+### 4. Run the 9-Step Live Stellar Testnet Proof (One Command)
+```bash
 npm run demo
 ```
 
-### 4. Launch Web App + Local HTTP 402 MPP Server (`/api/mpp`)
+### 5. Launch Web App + Local HTTP 402 MPP & Gasless Sponsor Server
 ```bash
 npm run web
 ```
@@ -131,10 +140,12 @@ quasar/
 │   ├── quasar-account/   # Custom account (__check_auth): ML-DSA-65, Passkeys, P27 Delegates, Firewall
 │   └── quasar-channel/   # Network-bound payment channel: cumulative Ed25519 commitments & refund
 ├── packages/
-│   ├── sdk/              # Universal TS SDK: ML-DSA-65, WebAuthn Passkeys, P27 Delegates, SAC Reconciler
-│   └── web/              # Vite + React live Testnet web app + Cloudflare Worker HTTP 402 (/api/mpp)
+│   ├── sdk/              # Universal TS SDK: ML-DSA-65, Passkeys, P27 Delegates, Fee-Bump, Vault Inspector
+│   ├── mcp/              # Stdio JSON-RPC 2.0 MCP Server (@quasar/mcp) for Claude, Cursor & Antigravity
+│   └── web/              # Vite + React live Testnet app + Edge Worker (/api/mpp & /api/sponsor)
 ├── scripts/
-│   └── demo-e2e.ts       # One-command 9-step (12-tx) live Stellar Testnet verification harness
+│   ├── demo-e2e.ts       # One-command 9-step (12-tx) live Stellar Testnet verification harness
+│   └── verify-mpp.ts     # Automated verification of HTTP 402 RPC escrow checks & Fee-Bump relayer
 ├── deployments/
 │   └── testnet.json      # Public verified Testnet contract IDs, WASM hashes & 12 tx hashes
 └── AGENTS.md             # Concise verification guide for judges and automated runners

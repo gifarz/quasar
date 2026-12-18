@@ -2,11 +2,14 @@ import {
   Account,
   Address,
   Contract,
+  FeeBumpTransaction,
   Keypair,
   Networks,
   Operation,
   StrKey,
+  Transaction,
   TransactionBuilder,
+  hash,
   nativeToScVal,
   rpc,
   scValToNative,
@@ -27,6 +30,7 @@ export interface QuasarClientConfig {
   networkPassphrase?: string;
   accountContractId: string;
   channelContractId?: string;
+  sponsorEndpoint?: string;
 }
 
 export interface TxResult {
@@ -34,6 +38,59 @@ export interface TxResult {
   status: string;
   ledger?: number;
   returnValue?: unknown;
+  sponsoredBy?: string;
+}
+
+export interface OnChainVaultState {
+  accountContractId: string;
+  tokenContractId: string;
+  balanceStroops: bigint;
+  guardianBytes: number;
+  guardianSha256Hex: string;
+  channelContractId: string | null;
+  operatorLimit: {
+    maxPerTx: bigint;
+    maxPerWindow: bigint;
+    windowSecs: bigint;
+  } | null;
+  operatorWindow: {
+    start: bigint;
+    spent: bigint;
+  };
+  agentSession?: {
+    token: string;
+    expiresAt: bigint;
+    recipients: string[];
+    limit: {
+      maxPerTx: bigint;
+      maxPerWindow: bigint;
+      windowSecs: bigint;
+    };
+    window: {
+      start: bigint;
+      spent: bigint;
+    };
+  } | null;
+}
+
+export interface OnChainChannelState {
+  id: bigint;
+  funder: string;
+  payee: string;
+  token: string;
+  commitmentKeyHex: string;
+  deposit: bigint;
+  claimed: bigint;
+  expiresAt: bigint;
+  closed: boolean;
+}
+
+export interface VaultEventSummary {
+  id: string;
+  ledger: number;
+  txHash: string;
+  topics: string[];
+  summary: string;
 }
 
 export interface MuxedTransferReceipt {
@@ -51,6 +108,7 @@ export class QuasarClient {
   readonly networkPassphrase: string;
   readonly accountContractId: string;
   readonly channelContractId?: string;
+  sponsorEndpoint?: string;
 
   constructor(cfg: QuasarClientConfig) {
     this.server = new rpc.Server(
@@ -59,6 +117,7 @@ export class QuasarClient {
     this.networkPassphrase = cfg.networkPassphrase ?? Networks.TESTNET;
     this.accountContractId = cfg.accountContractId;
     this.channelContractId = cfg.channelContractId;
+    this.sponsorEndpoint = cfg.sponsorEndpoint;
   }
 
   /**
@@ -122,7 +181,34 @@ export class QuasarClient {
     const assembled = rpc.assembleTransaction(tx, finalSim).build();
     assembled.sign(feePayer);
 
-    const sent = await this.server.sendTransaction(assembled);
+    let toSubmit: Transaction | FeeBumpTransaction = assembled;
+    let sponsoredBy: string | undefined;
+
+    if (this.sponsorEndpoint) {
+      const spRes = await fetch(this.sponsorEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txXdr: assembled.toXDR() }),
+      });
+      const spBody = (await spRes.json()) as {
+        sponsored?: boolean;
+        sponsorAddress?: string;
+        feeBumpXdr?: string;
+        error?: string;
+      };
+      if (!spRes.ok || !spBody.feeBumpXdr) {
+        throw new Error(
+          `Gasless relayer failed: ${spBody.error || spRes.status}`
+        );
+      }
+      toSubmit = TransactionBuilder.fromXDR(
+        spBody.feeBumpXdr,
+        this.networkPassphrase
+      );
+      sponsoredBy = spBody.sponsorAddress;
+    }
+
+    const sent = await this.server.sendTransaction(toSubmit);
     if (sent.status === "ERROR") {
       throw new Error(
         `sendTransaction failed for ${method}: ${JSON.stringify(sent.errorResult?.toXDR("base64"))}`
@@ -138,6 +224,7 @@ export class QuasarClient {
           status: got.status,
           ledger: got.ledger,
           returnValue: rv,
+          sponsoredBy,
         };
       }
       if (got.status === rpc.Api.GetTransactionStatus.FAILED) {
@@ -219,6 +306,213 @@ export class QuasarClient {
       await new Promise((r) => setTimeout(r, 1500));
     }
     throw new Error(`Deploy transaction ${sent.hash} timed out`);
+  }
+
+  /** Zero-fee read simulation against any Soroban contract view function. */
+  async simulateRead(
+    contractId: string,
+    method: string,
+    args: xdr.ScVal[] = []
+  ): Promise<unknown> {
+    const dummy = new Account(
+      "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "0"
+    );
+    const contract = new Contract(contractId);
+    const tx = new TransactionBuilder(dummy, {
+      fee: "100",
+      networkPassphrase: this.networkPassphrase,
+    })
+      .addOperation(contract.call(method, ...args))
+      .setTimeout(30)
+      .build();
+
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim) || !sim.result?.retval) {
+      return undefined;
+    }
+    return scValToNative(sim.result.retval);
+  }
+
+  /**
+   * Reads the complete live on-chain governance, spend-window, balance, and
+   * optional agent session state of any deployed `QuasarAccount` (`C...`).
+   */
+  async inspectVaultState(
+    tokenContractId: string,
+    agentPublicKey32?: Uint8Array
+  ): Promise<OnChainVaultState> {
+    const tokenArg = [nativeToScVal(tokenContractId, { type: "address" })];
+    const [
+      balanceStroops,
+      rawGuardian,
+      rawChannel,
+      rawOpLimit,
+      rawOpWindow,
+      rawAgent,
+    ] = await Promise.all([
+      this.getBalance(tokenContractId, this.accountContractId),
+      this.simulateRead(this.accountContractId, "guardian"),
+      this.simulateRead(this.accountContractId, "channel"),
+      this.simulateRead(this.accountContractId, "operator_limit", tokenArg),
+      this.simulateRead(this.accountContractId, "operator_window", tokenArg),
+      agentPublicKey32
+        ? this.simulateRead(this.accountContractId, "agent", [
+            xdr.ScVal.scvBytes(Buffer.from(agentPublicKey32)),
+          ])
+        : Promise.resolve(undefined),
+    ]);
+
+    const guardianBuf =
+      rawGuardian instanceof Uint8Array || Buffer.isBuffer(rawGuardian)
+        ? new Uint8Array(rawGuardian)
+        : new Uint8Array(0);
+    const guardianSha256Hex =
+      guardianBuf.length > 0
+        ? Buffer.from(hash(Buffer.from(guardianBuf))).toString("hex")
+        : "";
+
+    const opLimObj = rawOpLimit as
+      | { max_per_tx: bigint; max_per_window: bigint; window_secs: bigint }
+      | null
+      | undefined;
+    const opWinObj = (rawOpWindow as
+      | { start: bigint; spent: bigint }
+      | undefined) ?? { start: 0n, spent: 0n };
+
+    let agentSession: OnChainVaultState["agentSession"] = undefined;
+    if (agentPublicKey32) {
+      if (rawAgent && typeof rawAgent === "object" && "grant" in rawAgent) {
+        const a = rawAgent as {
+          grant: {
+            token: string;
+            expires_at: bigint;
+            recipients: string[];
+            limit: {
+              max_per_tx: bigint;
+              max_per_window: bigint;
+              window_secs: bigint;
+            };
+          };
+          window: { start: bigint; spent: bigint };
+        };
+        agentSession = {
+          token: String(a.grant.token),
+          expiresAt: BigInt(a.grant.expires_at),
+          recipients: (a.grant.recipients ?? []).map(String),
+          limit: {
+            maxPerTx: BigInt(a.grant.limit.max_per_tx),
+            maxPerWindow: BigInt(a.grant.limit.max_per_window),
+            windowSecs: BigInt(a.grant.limit.window_secs),
+          },
+          window: {
+            start: BigInt(a.window.start),
+            spent: BigInt(a.window.spent),
+          },
+        };
+      } else {
+        agentSession = null;
+      }
+    }
+
+    return {
+      accountContractId: this.accountContractId,
+      tokenContractId,
+      balanceStroops,
+      guardianBytes: guardianBuf.length,
+      guardianSha256Hex,
+      channelContractId: rawChannel ? String(rawChannel) : null,
+      operatorLimit: opLimObj
+        ? {
+            maxPerTx: BigInt(opLimObj.max_per_tx),
+            maxPerWindow: BigInt(opLimObj.max_per_window),
+            windowSecs: BigInt(opLimObj.window_secs),
+          }
+        : null,
+      operatorWindow: {
+        start: BigInt(opWinObj.start ?? 0n),
+        spent: BigInt(opWinObj.spent ?? 0n),
+      },
+      agentSession,
+    };
+  }
+
+  /** Reads live `Channel(id)` escrow state directly from `QuasarChannel`. */
+  async inspectChannelOnChain(
+    channelId: bigint,
+    channelContractOverride?: string
+  ): Promise<OnChainChannelState | null> {
+    const target = channelContractOverride ?? this.channelContractId;
+    if (!target) return null;
+    const raw = await this.simulateRead(target, "channel", [
+      nativeToScVal(channelId, { type: "u64" }),
+    ]);
+    if (!raw || typeof raw !== "object" || !("deposit" in raw)) {
+      return null;
+    }
+    const ch = raw as {
+      funder: string;
+      payee: string;
+      token: string;
+      commitment_key: Uint8Array;
+      deposit: bigint;
+      claimed: bigint;
+      expires_at: bigint;
+      closed: boolean;
+    };
+    return {
+      id: channelId,
+      funder: String(ch.funder),
+      payee: String(ch.payee),
+      token: String(ch.token),
+      commitmentKeyHex: Buffer.from(ch.commitment_key).toString("hex"),
+      deposit: BigInt(ch.deposit),
+      claimed: BigInt(ch.claimed),
+      expiresAt: BigInt(ch.expires_at),
+      closed: Boolean(ch.closed),
+    };
+  }
+
+  /** Fetches recent contract events emitted by this `QuasarAccount` via Soroban RPC. */
+  async getRecentVaultEvents(limit = 8): Promise<VaultEventSummary[]> {
+    try {
+      const latest = await this.server.getLatestLedger();
+      const startLedger = Math.max(1, latest.sequence - 15_000);
+      const res = await this.server.getEvents({
+        startLedger,
+        filters: [
+          {
+            type: "contract",
+            contractIds: [this.accountContractId],
+          },
+        ],
+        limit,
+      });
+      return (res.events ?? []).map((ev) => {
+        const topics = (ev.topic ?? []).map((t) => String(scValToNative(t)));
+        let summary = "";
+        try {
+          const val = ev.value ? scValToNative(ev.value) : null;
+          summary =
+            typeof val === "object" && val !== null
+              ? JSON.stringify(val, (_, v) =>
+                  typeof v === "bigint" ? v.toString() : v
+                )
+              : String(val ?? "");
+        } catch {
+          summary = "";
+        }
+        return {
+          id: ev.id,
+          ledger: ev.ledger,
+          txHash: ev.txHash,
+          topics,
+          summary: summary.slice(0, 140),
+        };
+      });
+    } catch {
+      return [];
+    }
   }
 
   /** Read-only token balance query via Soroban RPC simulation (zero fee). */

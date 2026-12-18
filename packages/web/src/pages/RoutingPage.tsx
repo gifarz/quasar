@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { StrKey, encodeMuxedContractAddress } from "@stellar/stellar-sdk";
-import { ArrowLeft, CheckCircle2, ExternalLink, GitBranch, Plus } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ExternalLink,
+  FileSpreadsheet,
+  GitBranch,
+  Plus,
+} from "lucide-react";
 import { RoutePath } from "../components/Navbar";
 import { LiveVaultBar } from "../components/LiveVaultBar";
 import { useSandbox } from "../context/SandboxContext";
@@ -14,11 +21,19 @@ interface RoutingPageProps {
   deployment: DeploymentManifest | null;
 }
 
+const SAMPLE_INVOICES = [
+  { id: "42", vendorDept: "Cloud GPU Inference Cluster", amount: "0.50 XLM" },
+  { id: "108", vendorDept: "Global Contractor Payroll", amount: "0.50 XLM" },
+  { id: "9001", vendorDept: "Quantum Risk Data Feed", amount: "0.50 XLM" },
+  { id: "7777", vendorDept: "Soroban Security Audit Retainer", amount: "0.50 XLM" },
+];
+
 export const RoutingPage: React.FC<RoutingPageProps> = ({
   onNavigate,
   deployment,
 }) => {
-  const { session, busyStep, payMuxedInvoiceOnChain } = useSandbox();
+  const { session, busyStep, paidInvoices, payMuxedInvoiceOnChain } =
+    useSandbox();
   const defaultContract =
     session?.vendorContractId || deployment?.contracts.vendorContract || "";
 
@@ -62,12 +77,11 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
     }
   }, [contractId, virtualId]);
 
-  async function handleLivePay() {
-    if (!encoded) return;
-    const res = await payMuxedInvoiceOnChain(
-      encoded.baseContract,
-      BigInt(encoded.decodedId)
-    );
+  async function handlePayInvoiceId(idStr: string) {
+    const base = contractId || defaultContract;
+    if (!base) return;
+    setVirtualId(idStr);
+    const res = await payMuxedInvoiceOnChain(base, BigInt(idStr));
     setLiveReceipt({ txHash: res.txHash, receipt: res.receipt });
   }
 
@@ -85,39 +99,110 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
           </div>
           <h1 className="page-heading">Smart Invoicing & W Routing</h1>
           <p className="lead">
-            Protocol 30 introduces W addresses that combine one Soroban contract
-            with a 64 bit virtual ID. Pay any virtual invoice live on Stellar
-            Testnet and watch Quasar reconcile the on-chain{" "}
-            <code>to_muxed_id</code> event automatically.
+            Route unlimited virtual invoices through one Soroban contract using
+            Protocol 30 <code>W...</code> addresses. Quasar de-muxes the base{" "}
+            <code>C...</code> address inside its spend firewall and reconciles
+            the on-chain <code>to_muxed_id</code> SAC event automatically.
           </p>
         </div>
 
         <LiveVaultBar deployment={deployment} />
 
+        {/* CFO VIRTUAL INVOICE RECONCILIATION TABLE */}
+        <div className="panel" style={{ marginBottom: 24 }}>
+          <div className="panel-header">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <FileSpreadsheet size={18} color="#ffffff" />
+              <h2 className="card-title" style={{ marginBottom: 0 }}>
+                CFO Virtual Invoice Reconciliation Ledger
+              </h2>
+            </div>
+            <span className="badge">Zero Extra Contract Deployments</span>
+          </div>
+
+          <p className="body-text" style={{ marginBottom: 16 }}>
+            All 4 invoices below share the exact same base vendor contract{" "}
+            {defaultContract ? (
+              <code>
+                {defaultContract.slice(0, 8)}...{defaultContract.slice(-6)}
+              </code>
+            ) : null}{" "}
+            with distinct 64-bit virtual IDs. Click pay on any row to settle via
+            your scoped Agent key and verify its <code>to_muxed_id</code> event
+            on Stellar Testnet.
+          </p>
+
+          <div className="invoice-table">
+            {SAMPLE_INVOICES.map((inv) => {
+              const base = contractId || defaultContract;
+              let wPreview = "";
+              try {
+                if (base) wPreview = encodeMuxedContractAddress(base, inv.id);
+              } catch {
+                wPreview = "";
+              }
+              const paid = paidInvoices[inv.id];
+
+              return (
+                <div className="invoice-row" key={inv.id}>
+                  <div className="invoice-meta">
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <strong className="mono">INVOICE #{inv.id}</strong>
+                      <span>{inv.vendorDept}</span>
+                      <span className="badge">{inv.amount}</span>
+                    </div>
+                    {wPreview && (
+                      <div className="mono" style={{ color: "var(--subtle)", fontSize: "0.75rem", marginTop: 4 }}>
+                        {wPreview.slice(0, 22)}...{wPreview.slice(-14)}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="invoice-actions">
+                    {paid ? (
+                      <>
+                        <span className="badge green">
+                          PAID · to_muxed_id={paid.reconciledMuxedId}
+                          {paid.ledger ? ` · #${paid.ledger}` : ""}
+                        </span>
+                        <a
+                          className="explorer-link"
+                          href={`${EXPLORER}/tx/${paid.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Tx <ExternalLink size={12} />
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <span className="badge">UNPAID</span>
+                        <button
+                          className="preset-chip"
+                          disabled={!session || Boolean(busyStep)}
+                          onClick={() => handlePayInvoiceId(inv.id).catch(() => {})}
+                        >
+                          Pay Live
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* CUSTOM ENCODER & DECODER */}
         <div className="panel">
           <div className="panel-header">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <GitBranch size={18} color="#ffffff" />
               <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Live W Address Encoder, Payer & Event Reconciler
+                Custom CAP-0084 W... Encoder, Decoder & Payer
               </h2>
             </div>
             <span className="badge">40 byte StrKey: C + u64</span>
-          </div>
-
-          <div className="preset-row">
-            <button className="preset-chip" onClick={() => setVirtualId("42")}>
-              Invoice #42
-            </button>
-            <button className="preset-chip" onClick={() => setVirtualId("108")}>
-              Payroll #108
-            </button>
-            <button className="preset-chip" onClick={() => setVirtualId("9001")}>
-              AI Compute #9001
-            </button>
-            <button className="preset-chip" onClick={() => setVirtualId("7777")}>
-              Vendor Sub-Ledger #7777
-            </button>
           </div>
 
           <div className="field">
@@ -164,7 +249,10 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
             <button
               className="btn-primary-pill"
               disabled={!session || !encoded || Boolean(busyStep)}
-              onClick={() => handleLivePay().catch(() => {})}
+              onClick={() =>
+                encoded &&
+                handlePayInvoiceId(encoded.decodedId).catch(() => {})
+              }
             >
               Pay 0.5 XLM to Invoice #{encoded?.decodedId ?? virtualId} On Testnet
               <span className="btn-plus-disc" aria-hidden="true">
@@ -181,11 +269,11 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                     size={14}
                     style={{ verticalAlign: "middle", marginRight: 6 }}
                   />
-                  Live On-Chain SAC Event Reconciliation
+                  Reconciled SAC Event Payload
                 </span>
                 <span className="badge green">
                   {liveReceipt.receipt
-                    ? `INVOICE #${liveReceipt.receipt.toMuxedId.toString()} PAID · ${(Number(liveReceipt.receipt.amount) / 1e7).toFixed(2)} XLM · LEDGER #${liveReceipt.receipt.ledger}`
+                    ? `topics=["transfer"] · data.to_muxed_id=${liveReceipt.receipt.toMuxedId.toString()} · ${(Number(liveReceipt.receipt.amount) / 1e7).toFixed(2)} XLM · Ledger #${liveReceipt.receipt.ledger}`
                     : "CONFIRMED ON-CHAIN"}
                 </span>
               </div>
@@ -199,26 +287,6 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                 >
                   {liveReceipt.txHash.slice(0, 12)}...
                   {liveReceipt.txHash.slice(-8)} <ExternalLink size={13} />
-                </a>
-              </div>
-            </div>
-          )}
-
-          {deployment?.transactions.agentMuxedPayment && (
-            <div className="kv-list" style={{ marginTop: 20 }}>
-              <div className="kv">
-                <span className="kv-label">
-                  Reference Verified W Invoice #42 Payment (0.5 XLM)
-                </span>
-                <a
-                  className="explorer-link"
-                  href={`${EXPLORER}/tx/${deployment.transactions.agentMuxedPayment}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {deployment.transactions.agentMuxedPayment.slice(0, 12)}...
-                  {deployment.transactions.agentMuxedPayment.slice(-8)}{" "}
-                  <ExternalLink size={13} />
                 </a>
               </div>
             </div>

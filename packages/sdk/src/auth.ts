@@ -11,7 +11,15 @@ export type QuasarSignerInput =
   | { kind: "guardian"; secretKey: Uint8Array }
   | { kind: "operator"; keypair: Keypair }
   | { kind: "agent"; keypair: Keypair }
-  | { kind: "delegated"; address: string; keypair: Keypair }
+  | {
+      kind: "delegated";
+      address: string;
+      keypair?: Keypair;
+      signCallback?: (
+        preimage: xdr.HashIdPreimage,
+        payload32: Uint8Array
+      ) => Promise<Uint8Array>;
+    }
   | {
       kind: "passkey";
       keyId: Uint8Array;
@@ -93,9 +101,20 @@ export async function signQuasarAuthEntry(
       signature: xdr.ScVal.scvVec([]),
     });
     for (const d of sorted) {
+      const signer = d.keypair
+        ? d.keypair
+        : d.signCallback
+        ? async (preimage: xdr.HashIdPreimage, payload: Uint8Array) =>
+            d.signCallback!(preimage, new Uint8Array(payload))
+        : null;
+      if (!signer) {
+        throw new Error(
+          `Delegated signer ${d.address} requires either keypair or signCallback`
+        );
+      }
       wrapped = await authorizeEntry(
         wrapped,
-        d.keypair,
+        signer,
         validUntilLedgerSeq,
         networkPassphrase,
         d.address

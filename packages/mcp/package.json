@@ -1,0 +1,14 @@
+{
+  "name": "@quasar/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "bin": {
+    "quasar-mcp": "src/index.ts"
+  },
+  "dependencies": {
+    "@quasar/sdk": "0.1.0",
+    "@stellar/stellar-sdk": "17.4.0"
+  }
+}

@@ -5,7 +5,9 @@ import {
   ExternalLink,
   Fingerprint,
   KeyRound,
+  Link2,
   Plus,
+  Shield,
   ShieldAlert,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
@@ -34,9 +36,12 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
 }) => {
   const {
     session,
+    vaultOnChainState,
     busyStep,
     registerPasskeyOnChain,
     payWithPasskeyOnChain,
+    registerDelegateOnChain,
+    payWithDelegateOnChain,
     rotateLimitWithGuardianOnChain,
   } = useSandbox();
 
@@ -102,6 +107,22 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     setPqSig({ ...pqSig, signature: corrupted, valid });
   }
 
+  const opSpent = vaultOnChainState
+    ? Number(vaultOnChainState.operatorWindow.spent) / 1e7
+    : 0;
+  const opCap = vaultOnChainState?.operatorLimit
+    ? Number(vaultOnChainState.operatorLimit.maxPerWindow) / 1e7
+    : 15;
+  const opPct = opCap > 0 ? Math.min(100, (opSpent / opCap) * 100) : 0;
+
+  const agSpent = vaultOnChainState?.agentSession
+    ? Number(vaultOnChainState.agentSession.window.spent) / 1e7
+    : 0;
+  const agCap = vaultOnChainState?.agentSession
+    ? Number(vaultOnChainState.agentSession.limit.maxPerWindow) / 1e7
+    : 20;
+  const agPct = agCap > 0 ? Math.min(100, (agSpent / agCap) * 100) : 0;
+
   return (
     <main id="main-content" className="page-wrap">
       <div className="container">
@@ -112,119 +133,267 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
         <div className="page-header">
           <div className="eyebrow">
             <span className="eyebrow-ring" />
-            CAP-0087 · ML-DSA-65 + WebAuthn Passkeys
+            CAP-0087 ML-DSA-65 · WebAuthn Passkeys · Protocol 27 Delegation
           </div>
-          <h1 className="page-heading">Guardian Vault & Passkeys</h1>
+          <h1 className="page-heading">Guardian Vault, Passkeys & P27</h1>
           <p className="lead">
-            Protect master treasury policy with NIST FIPS 204 ML-DSA-65
-            post-quantum signatures, and pair daily operations with hardware
-            WebAuthn Passkeys (TouchID, FaceID, Windows Hello) or Protocol 27
-            delegated signers.
+            Anchor treasury governance in NIST FIPS 204 ML-DSA-65 lattice
+            cryptography while empowering daily operations with hardware
+            WebAuthn Passkeys and Protocol 27 delegated Stellar wallets.
           </p>
         </div>
 
         <LiveVaultBar deployment={deployment} />
 
-        {/* LIVE ON-CHAIN GUARDIAN & WEBAUTHN PASSKEY CONSOLE */}
-        <div className="panel" style={{ marginBottom: 24 }}>
-          <div className="panel-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Fingerprint size={18} color="#ffffff" />
-              <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Live On-Chain Passkey & ML-DSA-65 Execution
-              </h2>
+        {/* VISUAL 3-TIER LIVE ON-CHAIN AUTHORITY & ROLLING WINDOW METER */}
+        {session && vaultOnChainState && (
+          <div className="panel" style={{ marginBottom: 24 }}>
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Shield size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  Live On-Chain 3-Tier Authority & Rolling Window Telemetry
+                </h2>
+              </div>
+              <span className="badge green">Soroban Persistent Storage</span>
             </div>
-            <span className="badge">Stellar Testnet RPC</span>
-          </div>
 
-          <p className="body-text">
-            {session
-              ? "Your personal Testnet vault is active. Register your device WebAuthn Passkey (or a Web Crypto P-256 Passkey) via an ML-DSA-65 Guardian transaction, then execute a real Passkey-authenticated transfer on Stellar Testnet."
-              : "Click 'Deploy My Live Testnet Vault' above to unlock real on-chain ML-DSA-65 and WebAuthn Passkey transactions."}
-          </p>
+            <div className="grid-3" style={{ marginTop: 14 }}>
+              <div className="card" style={{ padding: 18 }}>
+                <span className="step-num">TIER 1 · GUARDIAN</span>
+                <h3 className="card-title">ML-DSA-65 Lattice Root</h3>
+                <p className="mono" style={{ color: "var(--muted)", marginTop: 6 }}>
+                  Key Size: {vaultOnChainState.guardianBytes} bytes
+                  <br />
+                  SHA-256: {vaultOnChainState.guardianSha256Hex.slice(0, 16)}...
+                </p>
+              </div>
 
-          <div className="cta-row" style={{ marginTop: 18 }}>
-            <button
-              className="btn-primary-pill"
-              disabled={!session || Boolean(busyStep)}
-              onClick={() =>
-                registerPasskeyOnChain(true)
-                  .then((h) => {
-                    setLiveTxLabel("Registered Device WebAuthn Passkey On-Chain");
-                    setLiveTxHash(h);
-                  })
-                  .catch(() => {})
-              }
-            >
-              Register Device Passkey
-              <span className="btn-plus-disc" aria-hidden="true">
-                <Plus size={15} strokeWidth={2.5} />
-              </span>
-            </button>
+              <div className="card" style={{ padding: 18 }}>
+                <span className="step-num">TIER 2 · OPERATOR</span>
+                <h3 className="card-title">
+                  Passkey / P27 Rolling Cap
+                </h3>
+                <div className="progress-track" style={{ margin: "10px 0 8px" }}>
+                  <div
+                    className="progress-fill"
+                    style={{ width: `${opPct}%` }}
+                  />
+                </div>
+                <p className="mono" style={{ color: "var(--muted)" }}>
+                  {opSpent.toFixed(2)} / {opCap.toFixed(2)} XLM used (
+                  {vaultOnChainState.operatorLimit
+                    ? `${(
+                        Number(vaultOnChainState.operatorLimit.maxPerTx) / 1e7
+                      ).toFixed(1)} XLM/tx`
+                    : "unconfigured"}
+                  )
+                </p>
+              </div>
 
-            <button
-              className="btn-glass-pill"
-              disabled={!session || Boolean(busyStep)}
-              onClick={() =>
-                registerPasskeyOnChain(false)
-                  .then((h) => {
-                    setLiveTxLabel("Registered Web Crypto P-256 Passkey On-Chain");
-                    setLiveTxHash(h);
-                  })
-                  .catch(() => {})
-              }
-            >
-              Register P-256 Software Passkey
-            </button>
-
-            <button
-              className="btn-glass-pill"
-              disabled={!session?.passkey || Boolean(busyStep)}
-              onClick={() =>
-                payWithPasskeyOnChain()
-                  .then((h) => {
-                    setLiveTxLabel("Executed 0.25 XLM Transfer via WebAuthn Passkey");
-                    setLiveTxHash(h);
-                  })
-                  .catch(() => {})
-              }
-            >
-              Pay 0.25 XLM With Passkey
-            </button>
-
-            <button
-              className="btn-glass-pill"
-              disabled={!session || Boolean(busyStep)}
-              onClick={() =>
-                rotateLimitWithGuardianOnChain()
-                  .then((h) => {
-                    setLiveTxLabel("Updated Operator Policy via ML-DSA-65 Guardian");
-                    setLiveTxHash(h);
-                  })
-                  .catch(() => {})
-              }
-            >
-              Execute ML-DSA-65 Policy Tx
-            </button>
-          </div>
-
-          {liveTxHash && (
-            <div className="kv-list">
-              <div className="kv">
-                <span className="kv-label">{liveTxLabel}</span>
-                <a
-                  className="explorer-link"
-                  href={`${EXPLORER}/tx/${liveTxHash}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {liveTxHash.slice(0, 12)}...{liveTxHash.slice(-8)}{" "}
-                  <ExternalLink size={13} />
-                </a>
+              <div className="card" style={{ padding: 18 }}>
+                <span className="step-num">TIER 3 · AI AGENT</span>
+                <h3 className="card-title">Scoped Firewall Window</h3>
+                <div className="progress-track" style={{ margin: "10px 0 8px" }}>
+                  <div
+                    className="progress-fill"
+                    style={{ width: `${agPct}%` }}
+                  />
+                </div>
+                <p className="mono" style={{ color: "var(--muted)" }}>
+                  {vaultOnChainState.agentSession
+                    ? `${agSpent.toFixed(2)} / ${agCap.toFixed(2)} XLM · ${vaultOnChainState.agentSession.recipients.length} allowlisted`
+                    : "REVOKED BY KILL SWITCH"}
+                </p>
               </div>
             </div>
-          )}
+          </div>
+        )}
+
+        <div className="grid-2" style={{ marginTop: 0, marginBottom: 24 }}>
+          {/* WEBAUTHN PASSKEYS & ML-DSA-65 */}
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Fingerprint size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  WebAuthn Passkeys & ML-DSA-65
+                </h2>
+              </div>
+              <span className="badge">secp256r1 ES256</span>
+            </div>
+
+            <p className="body-text">
+              Register your device TouchID / FaceID / Windows Hello Passkey (or
+              a Web Crypto P-256 Passkey) via an ML-DSA-65 Guardian transaction,
+              then execute a live gasless Passkey transfer.
+            </p>
+
+            <div className="cta-row" style={{ marginTop: 18 }}>
+              <button
+                className="btn-primary-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() =>
+                  registerPasskeyOnChain(true)
+                    .then((h) => {
+                      setLiveTxLabel("Registered Hardware WebAuthn Passkey");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Register Device Passkey
+                <span className="btn-plus-disc" aria-hidden="true">
+                  <Plus size={15} strokeWidth={2.5} />
+                </span>
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() =>
+                  registerPasskeyOnChain(false)
+                    .then((h) => {
+                      setLiveTxLabel("Registered Web Crypto P-256 Passkey");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Register P-256 Passkey
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session?.passkey || Boolean(busyStep)}
+                onClick={() =>
+                  payWithPasskeyOnChain()
+                    .then((h) => {
+                      setLiveTxLabel("Paid 0.25 XLM via WebAuthn Passkey");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Pay 0.25 XLM With Passkey
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() =>
+                  rotateLimitWithGuardianOnChain()
+                    .then((h) => {
+                      setLiveTxLabel("Raised Operator Cap to 20 XLM (ML-DSA-65)");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Raise Cap (ML-DSA-65)
+              </button>
+            </div>
+          </div>
+
+          {/* PROTOCOL 27 DELEGATED AUTH (VARIAL / FREIGHTER OR INSTANT G... WALLET) */}
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Link2 size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  Protocol 27 Wallet Delegation
+                </h2>
+              </div>
+              <span className="badge">CAP-71-01 Zipper</span>
+            </div>
+
+            <p className="body-text">
+              Attach an existing classic <code>G...</code> wallet (Varial /
+              Freighter extension, or an instant browser <code>G...</code>{" "}
+              account) as a bounded Operator delegate verified natively via{" "}
+              <code>env.custom_account().delegate_auth()</code>.
+            </p>
+
+            {session?.delegate && (
+              <div className="kv" style={{ marginTop: 14 }}>
+                <span className="kv-label">
+                  Active P27 Delegate ({session.delegate.mode})
+                </span>
+                <span className="mono">
+                  {session.delegate.address.slice(0, 10)}...
+                  {session.delegate.address.slice(-6)}
+                </span>
+              </div>
+            )}
+
+            <div className="cta-row" style={{ marginTop: 18 }}>
+              <button
+                className="btn-primary-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() =>
+                  registerDelegateOnChain(false)
+                    .then((h) => {
+                      setLiveTxLabel("Registered Instant G... Protocol 27 Delegate");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Register Instant G... Delegate
+                <span className="btn-plus-disc" aria-hidden="true">
+                  <Plus size={15} strokeWidth={2.5} />
+                </span>
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session || Boolean(busyStep)}
+                onClick={() =>
+                  registerDelegateOnChain(true)
+                    .then((h) => {
+                      setLiveTxLabel("Connected Varial / Freighter as P27 Delegate");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Connect Varial / Freighter
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session?.delegate || Boolean(busyStep)}
+                onClick={() =>
+                  payWithDelegateOnChain()
+                    .then((h) => {
+                      setLiveTxLabel("Paid 0.25 XLM via Protocol 27 AddressWithDelegates");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                Pay 0.25 XLM With P27 Delegate
+              </button>
+            </div>
+          </div>
         </div>
+
+        {liveTxHash && (
+          <div className="panel" style={{ marginBottom: 24 }}>
+            <div className="kv" style={{ marginTop: 0 }}>
+              <span className="kv-label">{liveTxLabel}</span>
+              <a
+                className="explorer-link"
+                href={`${EXPLORER}/tx/${liveTxHash}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {liveTxHash.slice(0, 14)}...{liveTxHash.slice(-10)}{" "}
+                <ExternalLink size={13} />
+              </a>
+            </div>
+          </div>
+        )}
 
         {/* INSTANT BYTE-LEVEL FIPS 204 INSPECTOR */}
         <div className="panel">
@@ -239,8 +408,8 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
           </div>
           <p className="body-text" style={{ marginBottom: 20 }}>
             Inspect raw lattice key generation, domain-separated signing (
-            <code>quasar:guardian:v1</code>), and 1-bit tamper rejection
-            locally in milliseconds.
+            <code>quasar:guardian:v1</code>), and 1-bit tamper rejection locally
+            in milliseconds.
           </p>
 
           <div className="field">
@@ -303,26 +472,6 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   </div>
                 </>
               )}
-            </div>
-          )}
-
-          {deployment?.transactions.grantAgentMlDsa65 && (
-            <div className="kv-list" style={{ marginTop: 20 }}>
-              <div className="kv">
-                <span className="kv-label">
-                  Reference Verified ML-DSA-65 Testnet Tx
-                </span>
-                <a
-                  className="explorer-link"
-                  href={`${EXPLORER}/tx/${deployment.transactions.grantAgentMlDsa65}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {deployment.transactions.grantAgentMlDsa65.slice(0, 12)}...
-                  {deployment.transactions.grantAgentMlDsa65.slice(-8)}{" "}
-                  <ExternalLink size={13} />
-                </a>
-              </div>
             </div>
           )}
         </div>
