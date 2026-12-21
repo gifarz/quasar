@@ -16,9 +16,16 @@
     "demo": "npx tsx scripts/demo-e2e.ts",
     "web": "npm --workspace @quasar/web run dev",
     "build:web": "npm --workspace @quasar/web run build",
-    "typecheck": "npx tsc -p packages/sdk/tsconfig.json --noEmit"
+    "typecheck": "npx tsc -p packages/sdk/tsconfig.json --noEmit",
+    "video:tts": "npx tsx scripts/demo-video/tts.ts",
+    "video:record": "npx tsx scripts/demo-video/record.ts",
+    "video:compose": "npx tsx scripts/demo-video/compose.ts",
+    "video": "npm run video:tts && npm run video:record && npm run video:compose"
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

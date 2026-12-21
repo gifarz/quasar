@@ -1,6 +1,10 @@
 <div align="center">
 
-<img width="72" height="72" alt="Quasar" src="./quasar-logo.png" />
+<p align="center">
+  <img width="72" height="72" alt="Quasar" src="./quasar-logo.png" />
+  &nbsp;&nbsp;&times;&nbsp;&nbsp;
+  <img width="72" height="72" alt="Stellar" src="./stellar-logo.png" />
+</p>
 
 # QUASAR
 
@@ -34,7 +38,7 @@ Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-
 | **Operator Tier** | **WebAuthn `secp256r1` Passkeys** + **Protocol 27 `delegate_auth`** + **Ed25519** | Daily operations via TouchID / FaceID / Windows Hello Passkeys or delegated Varial / Freighter `G...` wallets, bounded by rolling token limits + an instant **`revoke_agent` kill switch**. |
 | **Agent Spend Firewall** | **Custom `__check_auth`** + **CAP-0084 `W...`** + **Deposit Matching** | Scoped session keys locked to one token, rolling window cap, expiry, exact channel-deposit matching, and base-address allowlists (automatically de-muxing `W...` invoices and reconciling `to_muxed_id` SAC events). |
 | **HTTP 402 MPP & RPC Escrow** | **`QuasarChannel` v2** + **`/api/mpp`** (`getLedgerEntries`) | Agents negotiate real HTTP `402 Payment Required`, stream network-bound Ed25519 vouchers verified against live Soroban persistent storage (`Channel(id)` deposit, expiry, commitment key & monotonicity), and settle in 1 close tx. |
-| **Gasless Sponsor & MCP** | **`FeeBumpTransaction` (`/api/sponsor`)** + **`@quasar/mcp`** | Edge relayer wraps inner signed transactions in `ENVELOPE_TYPE_TX_FEE_BUMP`, while `@quasar/mcp` lets Claude, Cursor, or Antigravity spend safely from a scoped Agent key. |
+| **Gasless Sponsor & MCP** | **`FeeBumpTransaction` (`/api/sponsor`)** + **`@quasar/mcp`** | Edge relayer parses the inner `TransactionV1Envelope` fee and dynamically wraps transactions in `ENVELOPE_TYPE_TX_FEE_BUMP` (up to a `10 XLM` safety ceiling so high-rent `QuasarChannel.open` txs settle gaslessly), while `@quasar/mcp` lets Claude, Cursor, or Antigravity spend safely from a scoped Agent key. |
 
 ---
 
@@ -110,7 +114,7 @@ Includes **304 randomized `proptest` property-fuzz cases** proving spend-window 
 ```bash
 stellar contract build --optimize
 ```
-Outputs `target/wasm32v1-none/release/quasar_account.wasm` (`23.4 KB`) and `quasar_channel.wasm` (`7.7 KB`).
+Outputs `target/wasm32v1-none/release/quasar_account.wasm` (`22.9 KiB` / `23,473 B`) and `quasar_channel.wasm` (`7.6 KiB` / `7,748 B`).
 
 ### 3. Verify Edge Services (`/api/mpp` + `/api/sponsor`) & AI Agent MCP Server
 ```bash
@@ -130,6 +134,16 @@ npm run web
 ```
 Opens on `http://localhost:5173` (production build check: `npm run build:web`).
 
+### 6. Record the End-to-End Live Testnet Demo Video (Playwright + Voiceover)
+```bash
+npm run video:tts      # generate neural voiceover clips (cached by hash)
+npm run video:record   # drive all 18 scenes live against Stellar Testnet
+npm run video:compose  # assemble MP4, SRT captions & chapters.txt
+# or run the full pipeline:
+npm run video
+```
+Outputs `scripts/demo-video/out/quasar-demo.mp4`, `quasar-demo.srt`, and `chapters.txt` (gitignored). Requires `ffmpeg` (and `edge-tts` for neural voiceover; falls back to Windows SAPI if absent).
+
 ---
 
 ## Repository Structure
@@ -145,9 +159,12 @@ quasar/
 │   └── web/              # Vite + React live Testnet app + Edge Worker (/api/mpp & /api/sponsor)
 ├── scripts/
 │   ├── demo-e2e.ts       # One-command 9-step (12-tx) live Stellar Testnet verification harness
-│   └── verify-mpp.ts     # Automated verification of HTTP 402 RPC escrow checks & Fee-Bump relayer
+│   ├── verify-mpp.ts     # Automated verification of HTTP 402 RPC escrow checks & Fee-Bump relayer
+│   └── demo-video/       # Automated Playwright + neural TTS + FFmpeg demo video pipeline
 ├── deployments/
 │   └── testnet.json      # Public verified Testnet contract IDs, WASM hashes & 12 tx hashes
+├── quasar-logo.png       # Quasar brand mark
+├── stellar-logo.png      # Stellar brand mark (monochrome)
 └── AGENTS.md             # Concise verification guide for judges and automated runners
 ```
 

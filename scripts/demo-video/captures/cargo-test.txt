@@ -1,0 +1,28 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s
+     Running unittests src\lib.rs (target\debug\deps\quasar_account-569d204a4da088f9.exe)
+
+running 11 tests
+test test::fuzz::fuzz_spend_window_invariants ... ok
+test test::agent_can_open_channel_only_within_grant ... ok
+test test::agent_cannot_smuggle_untracked_channel_transfer ... ok
+test test::agent_firewall_supports_cap0084_muxed_contract_and_blocks_escapes ... ok
+test test::guardian_ml_dsa_65_authorizes_everything ... ok
+test test::guardian_ml_dsa_65_rejects_tampered_signature ... ok
+test test::hybrid_guardian_plus_operator_co_signature_and_sandboxing ... ok
+test webauthn::tests::base64url_matches_reference ... ok
+test test::passkey_webauthn_verifies_and_enforces_flags ... ok
+test test::operator_respects_spend_limits_and_window_reset ... ok
+test test::protocol_27_delegated_account_authorizes_operator_actions ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+     Running unittests src\lib.rs (target\debug\deps\quasar_channel-531425590a445c70.exe)
+
+running 4 tests
+test test::channel_rejects_cross_network_replayed_commitment ... ok
+test test::funder_reclaims_after_expiry ... ok
+test test::streaming_claim_and_close_with_refund ... ok
+test test::fuzz::fuzz_channel_conservation_of_funds ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.44s
+

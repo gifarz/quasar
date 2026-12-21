@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Menu, X } from "lucide-react";
 import { QuasarLogo } from "./QuasarLogo";
+import { StellarLogo } from "./StellarLogo";
 
 export type RoutePath = "/" | "/guardian" | "/routing" | "/agents" | "/proofs";
 
@@ -54,6 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <div className="nav-right">
             <span className="ledger-pill">
+              <StellarLogo size={14} />
               <span className="live-dot" />
               {ledger ? `Ledger #${ledger.toLocaleString()}` : "Testnet P30"}
             </span>

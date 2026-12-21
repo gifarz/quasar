@@ -1,0 +1,13 @@
+
+> quasar@0.1.0 test:mpp
+> npx tsx scripts/verify-mpp.ts
+
+[1/4] Unauthenticated GET /api/mpp -> HTTP 402
+      WWW-Authenticate: Payment realm="quasar-quantum-feed", method="stellar-channel-v2", network="testnet", verification="sandbox", channelContract="CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R", rateStroops="1000000", currency="XLM"
+[2/4] Sandbox voucher GET /api/mpp -> HTTP 200
+      Payment-Receipt: verified="true", method="stellar-channel-v2", escrow="sandbox", channelId="0", cumulative="1000000", verifyMs="1210.99"
+      Quantum Posture: QUANTUM_VULNERABLE_ED25519 | Testnet Ledger: 6344668
+[3/4] On-chain RPC escrow check (fake channel #999999) -> HTTP 402 (Channel #999999 not found in persistent storage on CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R)
+      On-chain RPC escrow check (settled channel #0)   -> HTTP 402 (Channel #0 is already closed on-chain)
+[4/4] Gasless Fee-Bump Relayer (/api/sponsor) -> Sponsor: GDNUKEX2UJXETIMKJG2S5KJIZ24B4COMBC2KNTWX2H7VVASWCJ6TD2HT | Signature Verified: true
+✅ All 4 MPP & Gasless Fee-Bump Edge Service checks passed!

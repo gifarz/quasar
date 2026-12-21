@@ -9,6 +9,7 @@ import {
   Zap,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
+import { StellarLogo } from "../components/StellarLogo";
 import { TaglineReveal } from "../components/TaglineReveal";
 
 interface LandingPageProps {
@@ -50,7 +51,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="container">
           <div className="hero-inner">
             <div className="eyebrow">
-              <span className="eyebrow-ring" />
+              <StellarLogo size={15} />
               Stellar Protocol 30 Treasury
             </div>
             <h1 className="hero-heading">

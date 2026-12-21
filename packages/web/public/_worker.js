@@ -735,7 +735,7 @@ export async function handleSponsorRequest(request) {
         service: "Quasar Gasless Fee-Bump Relayer",
         network: "testnet",
         sponsorAddress: relayer.address,
-        maxFeeStroops: "10000000",
+        maxFeeStroops: "100000000",
       }),
       {
         status: 200,
@@ -768,7 +768,29 @@ export async function handleSponsorRequest(request) {
     }
 
     const relayer = await getOrInitRelayer();
-    const maxFee = 10_000_000n; // 1.0 XLM fee cover
+    // Parse inner tx fee (TransactionV1Envelope: disc[4] + MuxedAccount + fee[u32])
+    // so high-rent Soroban txs (like creating a persistent channel entry) never fail with txMalformed.
+    const innerView = new DataView(
+      innerEnv.buffer,
+      innerEnv.byteOffset,
+      innerEnv.byteLength
+    );
+    const srcType = innerView.getUint32(4, false);
+    const feeOffset = srcType === 256 ? 48 : 40;
+    const innerFee =
+      innerEnv.length >= feeOffset + 4
+        ? BigInt(innerView.getUint32(feeOffset, false))
+        : 0n;
+    const MAX_SPONSOR_CAP = 100_000_000n; // 10.0 XLM safety ceiling per sponsored tx
+    if (innerFee > MAX_SPONSOR_CAP) {
+      throw new Error(
+        `Inner fee ${innerFee} stroops exceeds sponsor cap ${MAX_SPONSOR_CAP}`
+      );
+    }
+    const maxFee =
+      innerFee + 1_000_000n > 10_000_000n
+        ? innerFee + 1_000_000n
+        : 10_000_000n; // >= 1.0 XLM and always covers innerFee
 
     // Build FeeBumpTransaction XDR:
     // feeSource: MuxedAccount(KEY_TYPE_ED25519=0 [4B] + pubKey32 [32B]) = 36B

@@ -1,0 +1,11 @@
+
+> quasar@0.1.0 test:mcp
+> npx tsx packages/mcp/src/index.ts --self-test
+
+=== Quasar MCP Server JSON-RPC 2.0 Self-Test ===
+[1/5] initialize -> {"name":"quasar-quantum-treasury-mcp","version":"0.3.0"}
+[2/5] tools/list -> 5 MCP tools registered
+[3/5] quasar_encode_muxed_invoice -> WDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYAAAAAAAAAAAFJRKM
+[4/5] quasar_vault_status (live Testnet RPC) -> Balance: 46.50 XLM | ML-DSA-65 Guardian: 1952B (ce445b038383d5...)
+[5/5] quasar_fetch_http402_intelligence -> HTTP 200 | Posture: QUANTUM_VULNERABLE_ED25519
+✅ Quasar MCP Server self-test passed!

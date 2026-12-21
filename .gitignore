@@ -10,3 +10,6 @@ dist/
 packages/web/dist/
 test_snapshots/
 contracts/*/test_snapshots/
+
+scripts/demo-video/.work/
+scripts/demo-video/out/

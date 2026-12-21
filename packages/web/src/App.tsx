@@ -4,6 +4,7 @@ import { EnergyFibresCanvas } from "./components/EnergyFibresCanvas";
 import { JudgeChecklist } from "./components/JudgeChecklist";
 import { Navbar, RoutePath } from "./components/Navbar";
 import { QuasarLogo } from "./components/QuasarLogo";
+import { StellarLogo } from "./components/StellarLogo";
 import { SandboxProvider } from "./context/SandboxContext";
 import { LandingPage } from "./pages/LandingPage";
 import type { DeploymentManifest } from "./pages/ProofsPage";
@@ -130,6 +131,8 @@ export default function App() {
               style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
             >
               <QuasarLogo size={20} />
+              <span style={{ opacity: 0.45 }}>×</span>
+              <StellarLogo size={17} />
               Quasar · Post Quantum Smart Treasury on Stellar Protocol 30
             </span>
             <div className="footer-links">
