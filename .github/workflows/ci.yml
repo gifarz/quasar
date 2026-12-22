@@ -18,12 +18,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
-          components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Install Stellar CLI v30.0.1
+        run: |
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C /usr/local/bin stellar
+          stellar --version
       - name: Run unit, regression & proptest fuzz tests
         run: cargo test --workspace
-      - name: Check contract build (wasm32v1-none)
-        run: cargo check --workspace --target wasm32v1-none --release
+      - name: Build Protocol 30 WASM contracts
+        run: stellar contract build --optimize
 
   typescript-and-web:
     name: TypeScript, Edge Security & Web Build
