@@ -17,6 +17,8 @@
 [![CAP-0084](https://img.shields.io/badge/CAP--0084-W..._Muxed-111111?style=for-the-badge)](https://stellar.org/blog/developers/bell-protocol-30-upgrade-guide)
 [![MCP Server](https://img.shields.io/badge/AI_Agent_MCP-@quasar%2Fmcp-111111?style=for-the-badge)](./packages/mcp)
 [![Tests](https://img.shields.io/badge/Tests-15%2F15_%2B_Proptest_Fuzz-111111?style=for-the-badge)](./contracts)
+[![CI](https://img.shields.io/github/actions/workflow/status/gifarz/quasar/ci.yml?branch=main&style=for-the-badge&label=CI&color=111111)](https://github.com/gifarz/quasar/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-111111?style=for-the-badge)](./LICENSE)
 
 <br/>
 
@@ -25,6 +27,13 @@
 </div>
 
 ---
+
+## Who It Is For & Why Now
+
+- **Who it is for:** Stellar-native startups, DAOs, and AI-agent platforms managing a shared treasury.
+- **The problem:** Classic `G...` accounts rely on one all-or-nothing quantum-vulnerable Ed25519 key; handing raw keys to staff or AI agents risks draining funds; settling every paid API call on-chain is too slow (~5s/tx).
+- **What Quasar delivers:** One `C...` smart treasury governed by a post-quantum `ML-DSA-65` Guardian, bounded operator/agent spending cards with an instant kill switch, zero-deploy `W...` invoice reconciliation, and sub-second HTTP `402` payment channels.
+- **Why Stellar, why now:** Protocol 30 ("Bell") and Protocol 27 ("Zipper") natively ship `ML-DSA-65` (`CAP-0087`), muxed contract addresses (`CAP-0084`), and delegated account auth (`delegate_auth`).
 
 ## What Is Quasar?
 
@@ -119,11 +128,13 @@ Outputs `target/wasm32v1-none/release/quasar_account.wasm` (`22.9 KiB` / `23,473
 ### 3. Verify Edge Services (`/api/mpp` + `/api/sponsor`) & AI Agent MCP Server
 ```bash
 npm install
-npm run test:mpp
+npm run typecheck         # sdk, mcp & web workspaces
+npm run test:mpp:offline  # offline crypto, allowlist & mode-downgrade regression checks
+npm run test:mpp          # full suite including live Testnet RPC escrow & sponsor cap checks
 npm run test:mcp
 ```
 
-### 4. Run the 9-Step Live Stellar Testnet Proof (One Command)
+### 4. Run the 9-Step / 12-Tx Live Stellar Testnet Proof (One Command)
 ```bash
 npm run demo
 ```
@@ -168,8 +179,23 @@ quasar/
 └── AGENTS.md             # Concise verification guide for judges and automated runners
 ```
 
-## Security & Audit Disclosure
-Quasar is an open-source hackathon reference implementation deployed and tested on **Stellar Testnet**. It has not undergone an external security audit and should not be used with Mainnet value prior to audit.
+## Quantum Posture, Security & Known Limitations
+
+### What Is Post-Quantum vs. Classical Today
+| Tier | Key / Auth Mechanism | Quantum Posture | Blast-Radius Containment |
+|---|---|---|---|
+| **Guardian Root** | **CAP-0087 `ML-DSA-65`** (FIPS 204) | **Post-quantum** | Full policy & upgrade control (`1,952B` pubkey, `3,309B` sig) |
+| **Operator Tier** | WebAuthn `secp256r1` Passkey, **P27 `delegate_auth`**, Ed25519 | **Classical** | Rolling per-tx & per-window caps + `revoke_agent` only |
+| **AI Agent Tier** | Scoped Ed25519 session key (`@quasar/mcp`) | **Classical** | Single token, rolling cap, expiry, exact channel-deposit match, base-address allowlist |
+| **Channel Vouchers** | Off-chain Ed25519 commitments (`quasar-channel-v2`) | **Classical** | Bounded by channel escrow deposit & expiry; network-bound against replay |
+
+*Roadmap:* Migrate Operator and Agent authentication to post-quantum primitives as native hardware/WebAuthn PQ support and classic account PQ signers roll out on Stellar.
+
+### Known Limitations (Hackathon Scope)
+- **Voucher replay cache:** `/api/mpp` tracks `highestCumulativeSeen` in a per-isolate in-memory `Map`. Multi-isolate or cold-start durability before mainnet requires a Cloudflare Durable Object, KV, or D1 binding.
+- **Testnet-only gasless relayer:** `/api/sponsor` auto-funds an ephemeral Friendbot sponsor keypair and enforces a strict `10 XLM` outer fee cap (`MAX_SPONSOR_CAP = 100_000_000` stroops). Production mainnet deployment requires a secret-managed sponsor key, contract/method allowlists, authentication, and rate limiting.
+- **Sandbox preview mode:** `/api/mpp?mode=sandbox` exists for instant zero-wallet browser demos (set `ALLOW_SANDBOX_MPP=false` in production). Server mode always governs — `Authorization` headers cannot downgrade `onchain` to `sandbox`, and channel contracts are strictly allowlisted.
+- **No external audit:** Quasar is an open-source reference implementation deployed and tested on **Stellar Testnet**. It has not undergone an external security audit and must not hold Mainnet value prior to audit.
 
 ## License
-Apache-2.0
+Apache-2.0 — see [LICENSE](./LICENSE).

@@ -3,22 +3,48 @@
  *
  * 1. `GET /api/mpp` — Machine Payments Protocol (HTTP 402 Payment Required)
  *    - Verifies `quasar-channel-v2` Ed25519 cumulative vouchers via Web Crypto.
+ *    - Channel contracts are strictly allowlisted server-side; client headers
+ *      cannot substitute an arbitrary contract or downgrade `onchain` to `sandbox`.
  *    - In `onchain` mode (default), queries Soroban Testnet RPC (`getLedgerEntries`)
  *      to verify that `Channel(id)` actually exists on-chain, matches `commitment_key`,
  *      has `deposit >= cumulative`, and enforces monotonic voucher progression.
+ *    - Replay note: `highestCumulativeSeen` is an in-memory per-isolate cache
+ *      (hackathon scope). Global durability across isolates/cold starts requires
+ *      a Cloudflare Durable Object, KV, or D1 binding before mainnet production.
  *    - Returns live Soroban Testnet ledger telemetry + Quantum-Risk Posture audit
- *      for any Stellar `G...` or `C...` address (`?target=...`).
+ *      for any Stellar `G...`, `C...`, or `W...` address (`?target=...`).
  *
- * 2. `POST /api/sponsor` — Gasless Fee-Bump Relayer
- *    - Wraps any Testnet Soroban `TransactionV1Envelope` inside an Ed25519-signed
+ * 2. `POST /api/sponsor` — Gasless Fee-Bump Relayer (TESTNET DEMO ONLY)
+ *    - Wraps a signed Testnet Soroban `TransactionV1Envelope` inside an Ed25519-signed
  *      Stellar `FeeBumpTransaction` (`ENVELOPE_TYPE_TX_FEE_BUMP`), auto-funded via
  *      Friendbot so Passkey, Agent, and Delegated users transact with zero gas XLM.
+ *    - Strict 10 XLM outer fee ceiling (`MAX_SPONSOR_CAP = 100_000_000` stroops).
+ *      Not for mainnet use without auth, contract/method allowlists, and rate limiting.
  */
 
 const DOMAIN = new TextEncoder().encode("quasar-channel-v2");
 const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const SOROBAN_RPC_URL = "https://soroban-testnet.stellar.org";
 const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const DEFAULT_CHANNEL_CONTRACT =
+  "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+const ALLOWED_MPP_MODES = new Set(["onchain", "sandbox"]);
+const MAX_SPONSOR_CAP = 100_000_000n; // 10.0 XLM strict outer fee ceiling per tx
+const MIN_SPONSOR_FEE = 10_000_000n; // 1.0 XLM minimum sponsored outer fee
+const SPONSOR_FEE_BUFFER = 1_000_000n; // 0.1 XLM headroom above inner tx fee
+
+function getAllowedChannelContracts(env) {
+  const configured = env?.ALLOWED_CHANNEL_CONTRACTS;
+  if (typeof configured === "string" && configured.trim().length > 0) {
+    return new Set(
+      configured
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+  }
+  return new Set([DEFAULT_CHANNEL_CONTRACT]);
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -28,7 +54,7 @@ const CORS_HEADERS = {
     "WWW-Authenticate, Payment-Receipt, X-Quasar-Sponsor",
 };
 
-// Edge-local caches (safe across warm Worker invocations)
+// Edge-local caches (per-isolate; NOT globally durable across cold starts or isolates)
 const channelEntryCache = new Map();
 const highestCumulativeSeen = new Map();
 let cachedLedgerTelemetry = { expires: 0, data: null };
@@ -458,18 +484,55 @@ async function fetchStellarTelemetry(targetAddress) {
   return { ledgerInfo, quantumAudit };
 }
 
-export async function handleMppRequest(request) {
+export async function handleMppRequest(request, env) {
   const t0 = performance.now();
   const url = new URL(request.url);
+  const allowedChannels = getAllowedChannelContracts(env);
   const defaultChannel =
-    url.searchParams.get("channelContract") ||
-    "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+    url.searchParams.get("channelContract") || DEFAULT_CHANNEL_CONTRACT;
   const requestedMode = url.searchParams.get("mode") || "onchain";
   const targetAddr = url.searchParams.get("target") || "";
   const rateStroops = "1000000"; // 0.1 XLM per API call
 
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  if (!ALLOWED_MPP_MODES.has(requestedMode)) {
+    return new Response(
+      JSON.stringify({
+        status: 400,
+        error: `Unsupported verification mode "${requestedMode}"`,
+      }),
+      {
+        status: 400,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      }
+    );
+  }
+  if (requestedMode === "sandbox" && env?.ALLOW_SANDBOX_MPP === "false") {
+    return new Response(
+      JSON.stringify({
+        status: 403,
+        error: "Sandbox verification mode is disabled on this server",
+      }),
+      {
+        status: 403,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      }
+    );
+  }
+  if (!allowedChannels.has(defaultChannel)) {
+    return new Response(
+      JSON.stringify({
+        status: 403,
+        error: `Channel contract "${defaultChannel}" is not allowlisted`,
+      }),
+      {
+        status: 403,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      }
+    );
   }
 
   const parsed = parsePaymentHeader(request.headers.get("Authorization"));
@@ -505,10 +568,52 @@ export async function handleMppRequest(request) {
   }
 
   try {
-    const channelContract = parsed.channelContract || defaultChannel;
-    const mode = parsed.mode || requestedMode;
+    // Never let the Authorization header substitute an unallowlisted contract
+    // or downgrade the server's verification mode (e.g. onchain -> sandbox).
+    if (parsed.channelContract && !allowedChannels.has(parsed.channelContract)) {
+      return new Response(
+        JSON.stringify({
+          status: 403,
+          error: `Channel contract "${parsed.channelContract}" is not allowlisted`,
+        }),
+        {
+          status: 403,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        }
+      );
+    }
+    if (parsed.channelContract && parsed.channelContract !== defaultChannel) {
+      return new Response(
+        JSON.stringify({
+          status: 400,
+          error: `Authorization channelContract "${parsed.channelContract}" does not match challenge contract "${defaultChannel}"`,
+        }),
+        {
+          status: 400,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        }
+      );
+    }
+    if (parsed.mode && parsed.mode !== requestedMode) {
+      return new Response(
+        JSON.stringify({
+          status: 402,
+          error: `Mode downgrade rejected: header mode "${parsed.mode}" does not match required mode "${requestedMode}"`,
+        }),
+        {
+          status: 402,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        }
+      );
+    }
+
+    const channelContract = defaultChannel;
+    const mode = requestedMode;
     const channelId = BigInt(parsed.channelId ?? "0");
     const cumulative = BigInt(parsed.cumulative ?? "0");
+    if (channelId < 0n) {
+      throw new Error("channelId must be non-negative");
+    }
     const pubKeyHex = String(parsed.publicKey || "").toLowerCase();
     const pubKeyBytes = hexToBytes(pubKeyHex);
     const sigBytes = hexToBytes(parsed.signature);
@@ -723,7 +828,7 @@ async function getOrInitRelayer() {
  * Wraps a signed Testnet `TransactionV1Envelope` inside an Ed25519-signed
  * `FeeBumpTransactionEnvelope` (`ENVELOPE_TYPE_TX_FEE_BUMP = 5`).
  */
-export async function handleSponsorRequest(request) {
+export async function handleSponsorRequest(request, _env) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
@@ -732,10 +837,11 @@ export async function handleSponsorRequest(request) {
     return new Response(
       JSON.stringify({
         status: "online",
-        service: "Quasar Gasless Fee-Bump Relayer",
+        service: "Quasar Gasless Fee-Bump Relayer (Testnet Demo Only)",
         network: "testnet",
+        testnetOnly: true,
         sponsorAddress: relayer.address,
-        maxFeeStroops: "100000000",
+        maxFeeStroops: MAX_SPONSOR_CAP.toString(),
       }),
       {
         status: 200,
@@ -767,7 +873,6 @@ export async function handleSponsorRequest(request) {
       );
     }
 
-    const relayer = await getOrInitRelayer();
     // Parse inner tx fee (TransactionV1Envelope: disc[4] + MuxedAccount + fee[u32])
     // so high-rent Soroban txs (like creating a persistent channel entry) never fail with txMalformed.
     const innerView = new DataView(
@@ -776,21 +881,22 @@ export async function handleSponsorRequest(request) {
       innerEnv.byteLength
     );
     const srcType = innerView.getUint32(4, false);
+    if (srcType !== 0 && srcType !== 256) {
+      throw new Error(`Unsupported source account MuxedAccount type: ${srcType}`);
+    }
     const feeOffset = srcType === 256 ? 48 : 40;
-    const innerFee =
-      innerEnv.length >= feeOffset + 4
-        ? BigInt(innerView.getUint32(feeOffset, false))
-        : 0n;
-    const MAX_SPONSOR_CAP = 100_000_000n; // 10.0 XLM safety ceiling per sponsored tx
-    if (innerFee > MAX_SPONSOR_CAP) {
+    if (innerEnv.length < feeOffset + 4) {
+      throw new Error("Truncated TransactionV1Envelope");
+    }
+    const innerFee = BigInt(innerView.getUint32(feeOffset, false));
+    const bufferedFee = innerFee + SPONSOR_FEE_BUFFER;
+    const maxFee = bufferedFee > MIN_SPONSOR_FEE ? bufferedFee : MIN_SPONSOR_FEE;
+    if (maxFee > MAX_SPONSOR_CAP) {
       throw new Error(
-        `Inner fee ${innerFee} stroops exceeds sponsor cap ${MAX_SPONSOR_CAP}`
+        `Sponsored outer fee ${maxFee} stroops exceeds cap ${MAX_SPONSOR_CAP}`
       );
     }
-    const maxFee =
-      innerFee + 1_000_000n > 10_000_000n
-        ? innerFee + 1_000_000n
-        : 10_000_000n; // >= 1.0 XLM and always covers innerFee
+    const relayer = await getOrInitRelayer();
 
     // Build FeeBumpTransaction XDR:
     // feeSource: MuxedAccount(KEY_TYPE_ED25519=0 [4B] + pubKey32 [32B]) = 36B
@@ -879,10 +985,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/mpp") {
-      return handleMppRequest(request);
+      return handleMppRequest(request, env);
     }
     if (url.pathname === "/api/sponsor") {
-      return handleSponsorRequest(request);
+      return handleSponsorRequest(request, env);
     }
     const res = await env.ASSETS.fetch(request);
     if (
