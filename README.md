@@ -22,7 +22,7 @@
 
 <br/>
 
-**[Live Web App](https://usequasar.pages.dev)** · **[Watch Demo](https://youtu.be/K1bbzO5wkUA)** · **[Guardian & Passkey Vault](https://usequasar.pages.dev/guardian)** · **[W-Muxed Invoice Ledger](https://usequasar.pages.dev/routing)** · **[HTTP 402 MPP Agent Stream](https://usequasar.pages.dev/agents)** · **[Live Vault Inspector & Proofs](https://usequasar.pages.dev/proofs)**
+**[Live Web App](https://usequasar.pages.dev)** · **[Watch 2:46 Judge Cut](https://www.youtube.com/watch?v=AVn-yBk2abI)** · **[Full 6-min Walkthrough](https://youtu.be/K1bbzO5wkUA)** · **[Guardian & Passkey Vault](https://usequasar.pages.dev/guardian)** · **[W-Muxed Invoice Ledger](https://usequasar.pages.dev/routing)** · **[HTTP 402 MPP Agent Stream](https://usequasar.pages.dev/agents)** · **[Live Vault Inspector & Proofs](https://usequasar.pages.dev/proofs)**
 
 </div>
 
@@ -50,7 +50,7 @@
 
 **Quasar** works like a **quantum-safe corporate bank account with programmable spending cards** for teams and autonomous AI agents on Stellar.
 
-Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-or-nothing control. With **Protocol 30 ("Bell")** and **Protocol 27 ("Zipper")**, Stellar introduced native post-quantum lattice signature verification (**CAP-0087 `ML-DSA`**) for Soroban smart accounts (`C...`), muxed contract addresses (**CAP-0084 `W...`**), and native delegated account auth (`delegate_auth`). Quasar unites all of these with an **on-chain RPC escrow-verified HTTP `402 Payment Required` (MPP) edge server**, a **gasless Fee-Bump relayer (`/api/sponsor`)**, and a **plug-and-play AI Agent MCP Server (`@quasar/mcp`)**:
+Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-or-nothing control. With **Protocol 30 ("Bell")** and **Protocol 27 ("Zipper")**, Stellar introduced native post-quantum lattice signature verification (**CAP-0087 `ML-DSA`**) for Soroban smart accounts (`C...`), muxed contract addresses (**CAP-0084 `W...`**), and native delegated account auth (`delegate_auth`). Quasar unites all of these with an **on-chain RPC escrow-verified HTTP `402 Payment Required` (MPP) edge server**, a **gasless Fee-Bump relayer (`/api/sponsor`)**, and a **repo-local AI Agent MCP server (`packages/mcp`)**:
 
 | Pillar | Stellar Primitives | What It Delivers |
 |---|---|---|

@@ -46,7 +46,7 @@ This repository contains **Quasar**, a post-quantum (ML-DSA-65) smart treasury, 
 - `contracts/quasar-account/` — Soroban custom account (`__check_auth`) with ML-DSA-65 Guardian, Ed25519/Passkey/P27-Delegate Operator, and scoped Agent firewall (`W...` muxed-aware).
 - `contracts/quasar-channel/` — Unidirectional payment channel with network-bound cumulative Ed25519 commitments, partial claims, cooperative close + refund, and expiry reclaim.
 - `packages/sdk/` — TypeScript SDK (`@stellar/stellar-sdk@17.4.0`, `@noble/post-quantum@0.8.0`), Fee-Bump sponsor client, and live on-chain vault inspector.
-- `packages/mcp/` — Stdio JSON-RPC 2.0 Model Context Protocol server (`@quasar/mcp`) exposing bounded agent treasury tools to Claude, Cursor, and Antigravity.
+- `packages/mcp/` — Repo-local stdio JSON-RPC 2.0 Model Context Protocol server (`private: true`) exposing bounded agent treasury tools to Claude, Cursor, and Antigravity.
 - `packages/web/` — Interactive Vite + React dashboard + Cloudflare Edge Worker (`/api/mpp` on-chain RPC escrow check & `/api/sponsor` gasless Fee-Bump relayer).
 - `scripts/demo-e2e.ts` & `scripts/verify-mpp.ts` — Automated Stellar Testnet & edge service verification harnesses.
 - `deployments/testnet.json` — Latest verified Testnet contract IDs & transaction hashes.

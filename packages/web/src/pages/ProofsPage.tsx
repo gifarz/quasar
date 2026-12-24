@@ -184,7 +184,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
           <p className="lead">
             Inspect any live <code>QuasarAccount</code> contract directly via
             Soroban Testnet RPC, connect Claude or Cursor through{" "}
-            <code>@quasar/mcp</code>, or audit every deployed contract and
+            repo-local MCP server (<code>packages/mcp</code>), or audit every deployed contract and
             transaction on Stellar Expert.
           </p>
         </div>
@@ -468,7 +468,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <Bot size={18} color="#ffffff" />
               <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Connect Claude, Cursor, or Antigravity via @quasar/mcp
+                Connect Claude, Cursor, or Antigravity (local MCP: packages/mcp)
               </h2>
             </div>
             <button className="preset-chip" onClick={handleCopyMcp}>
