@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { rpc } from "@stellar/stellar-sdk";
+import { ActivityBanner } from "./components/ActivityBanner";
 import { EnergyFibresCanvas } from "./components/EnergyFibresCanvas";
 import { JudgeChecklist } from "./components/JudgeChecklist";
 import { Navbar, RoutePath } from "./components/Navbar";
@@ -43,6 +44,10 @@ export default function App() {
   const [route, setRoute] = useState<RoutePath>(() =>
     parseRoute(window.location.pathname, window.location.search)
   );
+  const [pendingAnchor, setPendingAnchor] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
   const [ledger, setLedger] = useState<number | null>(null);
   const [deployment, setDeployment] = useState<DeploymentManifest | null>(null);
 
@@ -68,13 +73,55 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const navigate = (next: RoutePath) => {
+  const navigate = (next: RoutePath, anchorId?: string) => {
     if (next !== route || window.location.search) {
       window.history.pushState({}, "", next);
       setRoute(next);
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (anchorId) {
+      setPendingAnchor({ id: anchorId, nonce: Date.now() });
+    } else {
+      setPendingAnchor(null);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
+
+  useEffect(() => {
+    if (!pendingAnchor) return;
+    let attempts = 0;
+    let cancelled = false;
+    let clearSpotTimer: number | undefined;
+    let retryTimer: number | undefined;
+
+    const focusTarget = () => {
+      if (cancelled) return;
+      const el = document.getElementById(pendingAnchor.id);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        el.classList.remove("tour-spotlight");
+        void el.offsetWidth;
+        el.classList.add("tour-spotlight");
+        clearSpotTimer = window.setTimeout(() => {
+          el.classList.remove("tour-spotlight");
+        }, 2800);
+        setPendingAnchor(null);
+        return;
+      }
+      if (attempts < 25) {
+        attempts++;
+        retryTimer = window.setTimeout(focusTarget, 80);
+      } else {
+        setPendingAnchor(null);
+      }
+    };
+
+    retryTimer = window.setTimeout(focusTarget, 60);
+    return () => {
+      cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (clearSpotTimer) window.clearTimeout(clearSpotTimer);
+    };
+  }, [pendingAnchor, route]);
 
   return (
     <SandboxProvider>
@@ -123,6 +170,7 @@ export default function App() {
           </Suspense>
         )}
 
+        <ActivityBanner />
         <JudgeChecklist onNavigate={navigate} />
 
         <footer className="footer">

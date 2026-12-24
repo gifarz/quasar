@@ -1,0 +1,164 @@
+/**
+ * Read-only proof verifier for Quasar's submitted Stellar Testnet deployment.
+ * Zero secrets, zero new transactions, never modifies `deployments/testnet.json`.
+ *
+ *   npm run verify:proofs
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { Contract, StrKey, rpc } from "@stellar/stellar-sdk";
+
+const HORIZON = "https://horizon-testnet.stellar.org";
+const RPC_URL = "https://soroban-testnet.stellar.org";
+
+interface Manifest {
+  network: string;
+  rpcUrl?: string;
+  wasmHashes: { quasarAccount: string; quasarChannel: string };
+  contracts: {
+    quasarAccount: string;
+    quasarChannel: string;
+    vendorContract: string;
+    xlmSac: string;
+  };
+  muxedExample: {
+    invoice42: string;
+    baseContract: string;
+    virtualId: string;
+    reconciledLedger: number;
+    reconciledAmountStroops: string;
+  };
+  transactions: Record<string, string>;
+}
+
+function fail(msg: string): never {
+  console.error(`FAIL: ${msg}`);
+  process.exit(1);
+}
+
+async function fetchContractWasmHash(server: rpc.Server, contractId: string): Promise<string> {
+  const res = await server.getLedgerEntries(new Contract(contractId).getFootprint());
+  const entry = res.entries?.[0];
+  if (!entry) {
+    throw new Error(`Contract instance not found on-chain: ${contractId}`);
+  }
+  // Parse LedgerEntryData(contractData).val.instance.executable.wasmHash from raw XDR
+  const val = entry.val as unknown as {
+    toXDR: (fmt: "raw") => Buffer;
+    contractData?: () => { val: () => { instance: () => { executable: () => { wasmHash?: () => Uint8Array } } } };
+  };
+  if (typeof val.contractData === "function") {
+    const exe = val.contractData().val().instance().executable();
+    if (typeof exe.wasmHash === "function") {
+      return Buffer.from(exe.wasmHash()).toString("hex");
+    }
+  }
+  // @stellar/stellar-sdk v17 struct shape
+  const raw = val as unknown as {
+    value?: {
+      val?: {
+        value?: {
+          executable?: {
+            type?: string;
+            value?: Uint8Array;
+          };
+        };
+      };
+    };
+  };
+  const exe = raw.value?.val?.value?.executable;
+  if (exe?.type === "contractExecutableWasm" && exe.value) {
+    const v = exe.value as unknown as Uint8Array | { bytes?: Uint8Array; toHex?: () => string; toString?: () => string };
+    if (v instanceof Uint8Array) return Buffer.from(v).toString("hex");
+    if (typeof v.toHex === "function") return v.toHex();
+    if (v.bytes instanceof Uint8Array) return Buffer.from(v.bytes).toString("hex");
+    if (typeof v.toString === "function") {
+      const s = v.toString();
+      if (/^[0-9a-f]{64}$/i.test(s)) return s.toLowerCase();
+    }
+    return Buffer.from(Object.values(v as Record<string, number>)).toString("hex");
+  }
+  throw new Error(`Unable to read WASM hash for ${contractId}`);
+}
+
+async function main() {
+  const manifestPath = path.resolve("deployments/testnet.json");
+  const m: Manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const server = new rpc.Server(m.rpcUrl || RPC_URL);
+
+  console.log("=== Quasar Read-Only Stellar Testnet Proof Verifier ===");
+  let passed = 0;
+  let failed = 0;
+
+  // 1. Verify contract instances & exact WASM hashes
+  const contractChecks: [string, string, string | null][] = [
+    ["quasarAccount", m.contracts.quasarAccount, m.wasmHashes.quasarAccount],
+    ["quasarChannel", m.contracts.quasarChannel, m.wasmHashes.quasarChannel],
+    ["vendorContract", m.contracts.vendorContract, null],
+  ];
+  console.log("\n[1/3] Deployed Contracts & WASM Hashes");
+  for (const [label, id, expectedHash] of contractChecks) {
+    try {
+      const actualHash = await fetchContractWasmHash(server, id);
+      if (expectedHash && actualHash !== expectedHash) {
+        console.log(`  FAIL  ${label} (${id}) wasm mismatch: got ${actualHash}, expected ${expectedHash}`);
+        failed++;
+      } else {
+        console.log(`  PASS  ${label} (${id}) wasm=${actualHash.slice(0, 12)}...${actualHash.slice(-6)}`);
+        passed++;
+      }
+    } catch (e) {
+      console.log(`  FAIL  ${label} (${id}): ${e instanceof Error ? e.message : String(e)}`);
+      failed++;
+    }
+  }
+
+  // 2. Verify CAP-0084 W... invoice StrKey round-trip
+  console.log("\n[2/3] CAP-0084 Muxed Invoice Example");
+  try {
+    const raw = StrKey.decodeMuxedContract(m.muxedExample.invoice42);
+    const decodedBase = StrKey.encodeContract(raw.subarray(0, 32));
+    const decodedId = new DataView(raw.buffer, raw.byteOffset + 32, 8)
+      .getBigUint64(0, false)
+      .toString();
+    if (decodedBase !== m.muxedExample.baseContract || decodedId !== m.muxedExample.virtualId) {
+      throw new Error(`Decoded ${decodedBase} / #${decodedId}, expected ${m.muxedExample.baseContract} / #${m.muxedExample.virtualId}`);
+    }
+    console.log(
+      `  PASS  ${m.muxedExample.invoice42.slice(0, 16)}... -> ${decodedBase.slice(0, 12)}... (virtualId=#${decodedId}, ledger=${m.muxedExample.reconciledLedger})`
+    );
+    passed++;
+  } catch (e) {
+    console.log(`  FAIL  muxedExample: ${e instanceof Error ? e.message : String(e)}`);
+    failed++;
+  }
+
+  // 3. Verify all transaction hashes on Horizon Testnet
+  const txEntries = Object.entries(m.transactions);
+  console.log(`\n[3/3] Submitted Transactions (${txEntries.length} total)`);
+  for (const [name, hash] of txEntries) {
+    try {
+      const res = await fetch(`${HORIZON}/transactions/${hash}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const tx = (await res.json()) as { successful?: boolean; ledger?: number };
+      if (!tx.successful) {
+        throw new Error(`Transaction exists but successful=${tx.successful}`);
+      }
+      console.log(`  PASS  ${name.padEnd(28)} ${hash.slice(0, 10)}...${hash.slice(-6)}  (ledger #${tx.ledger})`);
+      passed++;
+    } catch (e) {
+      console.log(`  FAIL  ${name.padEnd(28)} ${hash.slice(0, 10)}...  (${e instanceof Error ? e.message : String(e)})`);
+      failed++;
+    }
+  }
+
+  console.log(`\nSummary: ${passed} passed, ${failed} failed (read-only, 0 txs sent).`);
+  if (failed > 0) {
+    fail(`${failed} proof check(s) failed`);
+  }
+  console.log("PASS: All submitted Quasar Testnet proofs verified on-chain.");
+}
+
+main().catch((e) => fail(String(e)));

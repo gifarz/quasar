@@ -13,3 +13,5 @@ contracts/*/test_snapshots/
 
 scripts/demo-video/.work/
 scripts/demo-video/out/
+scripts/judge-cut/.work/
+scripts/judge-cut/out/

@@ -238,7 +238,7 @@ export async function createSoftwarePasskey(
 export async function signWithSoftwarePasskey(
   passkey: RegisteredPasskey,
   payload32: Uint8Array,
-  origin = "https://quasar-stellar.pages.dev"
+  origin = "https://usequasar.pages.dev"
 ): Promise<WebAuthnAssertionResult> {
   if (!passkey.privateKey) {
     throw new Error("Software passkey missing privateKey");
@@ -256,7 +256,7 @@ export async function signWithSoftwarePasskey(
   const rpHash = new Uint8Array(
     await globalThis.crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode("quasar-stellar.pages.dev")
+      new TextEncoder().encode("usequasar.pages.dev")
     )
   );
   const authenticatorData = new Uint8Array(37);

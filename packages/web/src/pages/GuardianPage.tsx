@@ -6,6 +6,7 @@ import {
   Fingerprint,
   KeyRound,
   Link2,
+  Loader2,
   Plus,
   Shield,
   ShieldAlert,
@@ -38,6 +39,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     session,
     vaultOnChainState,
     busyStep,
+    busyAction,
     registerPasskeyOnChain,
     payWithPasskeyOnChain,
     registerDelegateOnChain,
@@ -210,7 +212,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
           </div>
         )}
 
-        <div className="grid-2" style={{ marginTop: 0, marginBottom: 24 }}>
+        <div id="tour-passkey" className="grid-2 tour-target" style={{ marginTop: 0, marginBottom: 24 }}>
           {/* WEBAUTHN PASSKEYS & ML-DSA-65 */}
           <div className="panel">
             <div className="panel-header">
@@ -242,9 +244,15 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Register Device Passkey
+                {busyAction === "passkey-hw"
+                  ? "Registering Passkey…"
+                  : "Register Device Passkey"}
                 <span className="btn-plus-disc" aria-hidden="true">
-                  <Plus size={15} strokeWidth={2.5} />
+                  {busyAction === "passkey-hw" ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Plus size={15} strokeWidth={2.5} />
+                  )}
                 </span>
               </button>
 
@@ -260,7 +268,12 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Register P-256 Passkey
+                {busyAction === "passkey-sw" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "passkey-sw"
+                  ? "Registering P-256…"
+                  : "Register P-256 Passkey"}
               </button>
 
               <button
@@ -275,7 +288,12 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Pay 0.25 XLM With Passkey
+                {busyAction === "passkey-pay" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "passkey-pay"
+                  ? "Signing 0.25 XLM…"
+                  : "Pay 0.25 XLM With Passkey"}
               </button>
 
               <button
@@ -290,9 +308,31 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Raise Cap (ML-DSA-65)
+                {busyAction === "raise-cap" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "raise-cap"
+                  ? "Signing ML-DSA-65…"
+                  : "Raise Cap (ML-DSA-65)"}
               </button>
             </div>
+
+            {!session && (
+              <div className="inline-hint">
+                <span>Deploy a live Testnet vault above to enable Passkeys.</span>
+                <button
+                  type="button"
+                  className="preset-chip"
+                  onClick={() =>
+                    document
+                      .getElementById("tour-deploy")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                  }
+                >
+                  Jump to Deploy
+                </button>
+              </div>
+            )}
           </div>
 
           {/* PROTOCOL 27 DELEGATED AUTH (VARIAL / FREIGHTER OR INSTANT G... WALLET) */}
@@ -339,9 +379,15 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Register Instant G... Delegate
+                {busyAction === "delegate-instant"
+                  ? "Registering Delegate…"
+                  : "Register Instant G... Delegate"}
                 <span className="btn-plus-disc" aria-hidden="true">
-                  <Plus size={15} strokeWidth={2.5} />
+                  {busyAction === "delegate-instant" ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Plus size={15} strokeWidth={2.5} />
+                  )}
                 </span>
               </button>
 
@@ -357,7 +403,12 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Connect Varial / Freighter
+                {busyAction === "delegate-ext" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "delegate-ext"
+                  ? "Connecting Wallet…"
+                  : "Connect Varial / Freighter"}
               </button>
 
               <button
@@ -372,9 +423,31 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                Pay 0.25 XLM With P27 Delegate
+                {busyAction === "delegate-pay" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "delegate-pay"
+                  ? "Signing P27 Transfer…"
+                  : "Pay 0.25 XLM With P27 Delegate"}
               </button>
             </div>
+
+            {!session && (
+              <div className="inline-hint">
+                <span>Deploy a live Testnet vault above to attach a P27 delegate.</span>
+                <button
+                  type="button"
+                  className="preset-chip"
+                  onClick={() =>
+                    document
+                      .getElementById("tour-deploy")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                  }
+                >
+                  Jump to Deploy
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

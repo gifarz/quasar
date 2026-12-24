@@ -10,7 +10,7 @@
 
 **Post-Quantum Smart Treasury, WebAuthn Passkey Vault & HTTP 402 MPP Agent Firewall on Stellar**
 
-[![Live App](https://img.shields.io/badge/Live_App-quasar--stellar.pages.dev-000000?style=for-the-badge&logo=cloudflare&logoColor=white)](https://quasar-stellar.pages.dev)
+[![Live App](https://img.shields.io/badge/Live_App-usequasar.pages.dev-000000?style=for-the-badge&logo=cloudflare&logoColor=white)](https://usequasar.pages.dev)
 [![Protocol 30 + 27](https://img.shields.io/badge/Stellar-Protocol_30_Bell_%2B_P27_Zipper-111111?style=for-the-badge)](https://stellar.org/protocol-upgrades)
 [![Soroban SDK](https://img.shields.io/badge/Soroban_SDK-30.0.0-111111?style=for-the-badge&logo=rust&logoColor=white)](https://developers.stellar.org/)
 [![CAP-0087](https://img.shields.io/badge/CAP--0087-ML--DSA--65-111111?style=for-the-badge)](https://stellar.org/blog/developers/bell-protocol-30-upgrade-guide)
@@ -22,11 +22,22 @@
 
 <br/>
 
-**[Live Web App](https://quasar-stellar.pages.dev)** · **[Guardian & Passkey Vault](https://quasar-stellar.pages.dev/guardian)** · **[W-Muxed Invoice Ledger](https://quasar-stellar.pages.dev/routing)** · **[HTTP 402 MPP Agent Stream](https://quasar-stellar.pages.dev/agents)** · **[Live Vault Inspector & Proofs](https://quasar-stellar.pages.dev/proofs)**
+**[Live Web App](https://usequasar.pages.dev)** · **[Watch Demo](https://youtu.be/K1bbzO5wkUA)** · **[Guardian & Passkey Vault](https://usequasar.pages.dev/guardian)** · **[W-Muxed Invoice Ledger](https://usequasar.pages.dev/routing)** · **[HTTP 402 MPP Agent Stream](https://usequasar.pages.dev/agents)** · **[Live Vault Inspector & Proofs](https://usequasar.pages.dev/proofs)**
 
 </div>
 
 ---
+
+## Why Quasar Stands Out
+
+**The agent spend firewall is enforced inside the Stellar smart account (`QuasarAccount::__check_auth`) — not in a prompt or wrapper vault — with HTTP 402 payments verified against live Soroban escrow.**
+
+- **Unbypassable on-chain policy:** `QuasarAccount::__check_auth` gates every transfer and channel open directly inside the account contract; agents cannot route around it.
+- **CAP-0084 `W...` de-muxing on-chain:** Virtual invoice destinations (`C... + u64`) are de-muxed inside the firewall against allowlisted base addresses and reconciled via SAC `to_muxed_id` events.
+- **Anti-smuggling channel matching:** Exact channel-deposit matching blocks agents from sneaking extra raw transfers into the channel contract.
+- **Real RPC escrow verification:** `/api/mpp` queries live `Channel(id)` persistent storage via Soroban `getLedgerEntries` (deposit, expiry, closed state, `commitment_key`, monotonicity) — never trusting client headers or allowing `onchain -> sandbox` downgrades.
+- **Gasless Fee-Bump UX:** `/api/sponsor` wraps Passkey, Protocol 27 delegated, and Agent transactions with dynamic fee sizing (capped at `10 XLM` on Testnet).
+- **Independently verifiable today:** Run `npm run verify:proofs` (read-only, zero secrets, zero new txs) to confirm all 3 contracts, WASM hashes, `W...` invoice #42, and all 12 Testnet transactions on-chain.
 
 ## Who It Is For & Why Now
 
@@ -47,7 +58,7 @@ Classic Stellar `G...` accounts still rely on Ed25519 and give a single key all-
 | **Operator Tier** | **WebAuthn `secp256r1` Passkeys** + **Protocol 27 `delegate_auth`** + **Ed25519** | Daily operations via TouchID / FaceID / Windows Hello Passkeys or delegated Varial / Freighter `G...` wallets, bounded by rolling token limits + an instant **`revoke_agent` kill switch**. |
 | **Agent Spend Firewall** | **Custom `__check_auth`** + **CAP-0084 `W...`** + **Deposit Matching** | Scoped session keys locked to one token, rolling window cap, expiry, exact channel-deposit matching, and base-address allowlists (automatically de-muxing `W...` invoices and reconciling `to_muxed_id` SAC events). |
 | **HTTP 402 MPP & RPC Escrow** | **`QuasarChannel` v2** + **`/api/mpp`** (`getLedgerEntries`) | Agents negotiate real HTTP `402 Payment Required`, stream network-bound Ed25519 vouchers verified against live Soroban persistent storage (`Channel(id)` deposit, expiry, commitment key & monotonicity), and settle in 1 close tx. |
-| **Gasless Sponsor & MCP** | **`FeeBumpTransaction` (`/api/sponsor`)** + **`@quasar/mcp`** | Edge relayer parses the inner `TransactionV1Envelope` fee and dynamically wraps transactions in `ENVELOPE_TYPE_TX_FEE_BUMP` (up to a `10 XLM` safety ceiling so high-rent `QuasarChannel.open` txs settle gaslessly), while `@quasar/mcp` lets Claude, Cursor, or Antigravity spend safely from a scoped Agent key. |
+| **Gasless Sponsor & MCP** | **`FeeBumpTransaction` (`/api/sponsor`)** + **repo-local MCP (`packages/mcp`)** | Edge relayer parses the inner `TransactionV1Envelope` fee and dynamically wraps transactions in `ENVELOPE_TYPE_TX_FEE_BUMP` (up to a `10 XLM` safety ceiling so high-rent `QuasarChannel.open` txs settle gaslessly), while the repo-local MCP server (`packages/mcp`, `private: true`) lets Claude, Cursor, or Antigravity spend safely from a scoped Agent key. |
 
 ---
 
@@ -70,7 +81,7 @@ flowchart LR
 
 ## Live Interactive Browser Experience (Zero Extension Required, Gasless Enabled)
 
-Visit **[https://quasar-stellar.pages.dev](https://quasar-stellar.pages.dev)**, open the **Judge Tour (0/5)** checklist in the bottom-right corner, and click **"Deploy My Live Testnet Vault"** on any feature page:
+Visit **[https://usequasar.pages.dev](https://usequasar.pages.dev)**, open the **Judge Tour (0/5)** checklist in the bottom-right corner, and click **"Deploy My Live Testnet Vault"** on any feature page:
 1. Auto-funds fresh Testnet accounts, deploys **your personal `QuasarAccount` (`C...`)** on Stellar Testnet funded with **50 XLM**, persists it across refreshes, and routes transactions through **`/api/sponsor` Gasless Fee-Bumps**.
 2. **Guardian, Passkeys & P27 Delegation (`/guardian`):** View live 3-tier rolling spend meters, register a **device WebAuthn Passkey** (TouchID / FaceID / Windows Hello) or connect **Varial / Freighter (or 1-click browser `G...` delegate)** via **Protocol 27 `AddressWithDelegates`**, and execute live bounded XLM transfers.
 3. **CFO W-Muxed Invoice Ledger (`/routing`):** Settle multiple virtual invoices (`#42`, `#108`, `#9001`, `#7777`) sharing one base `C...` vendor contract and watch each row flip from `UNPAID` to `PAID · to_muxed_id=<id>` via live Soroban SAC event reconciliation.
@@ -113,6 +124,13 @@ Visit **[https://quasar-stellar.pages.dev](https://quasar-stellar.pages.dev)**, 
 - **Stellar CLI `30.0.1`**
 - **Node.js `>= 22.12`**
 
+### 0. Verify Submitted Testnet Proofs (Read-Only, Zero Secrets)
+```bash
+npm install
+npm run verify:proofs
+```
+Confirms all 3 deployed contract instances & WASM hashes via Soroban RPC, validates the CAP-0084 `W...` StrKey round-trip, and checks all 12 submitted transactions on Horizon Testnet without sending any new transaction.
+
 ### 1. Run Unit, Security Regression & `proptest` Fuzz Suite (`15 / 15` passing)
 ```bash
 cargo test --workspace
@@ -147,9 +165,10 @@ Opens on `http://localhost:5173` (production build check: `npm run build:web`).
 
 ### 6. Record the End-to-End Live Testnet Demo Video (Playwright + Voiceover)
 ```bash
-npm run video:tts      # generate neural voiceover clips (cached by hash)
-npm run video:record   # drive all 18 scenes live against Stellar Testnet
-npm run video:compose  # assemble MP4, SRT captions & chapters.txt
+npx playwright install chromium   # one-time browser install on a fresh clone
+npm run video:tts                 # generate neural voiceover clips (cached by hash)
+npm run video:record              # drive scenes live against Stellar Testnet
+npm run video:compose             # assemble MP4, SRT captions & chapters.txt
 # or run the full pipeline:
 npm run video
 ```
@@ -192,9 +211,12 @@ quasar/
 *Roadmap:* Migrate Operator and Agent authentication to post-quantum primitives as native hardware/WebAuthn PQ support and classic account PQ signers roll out on Stellar.
 
 ### Known Limitations (Hackathon Scope)
+- **Demo vault keys in `localStorage`:** The browser sandbox generates fresh Testnet guardian, operator, agent, delegate, and fee-payer keys locally and persists them in `localStorage` so your vault survives reloads. **Never use this demo key storage for real funds.**
+- **WebAuthn `rpIdHash` / `origin` binding:** `contracts/quasar-account/src/webauthn.rs` verifies `"type":"webauthn.get"`, exact Soroban auth `challenge`, the user-present (`UP`) flag, and the `secp256r1` ES256 signature, but does **not** yet bind `rpIdHash` or `origin` to a registered relying party. Full RP-ID/origin binding is required before mainnet.
+- **Repo-local MCP server:** `packages/mcp` (`@quasar/mcp`) is marked `private: true` and is not published on npm; run it locally via `npm run mcp` or `npx tsx packages/mcp/src/index.ts`.
 - **Voucher replay cache:** `/api/mpp` tracks `highestCumulativeSeen` in a per-isolate in-memory `Map`. Multi-isolate or cold-start durability before mainnet requires a Cloudflare Durable Object, KV, or D1 binding.
 - **Testnet-only gasless relayer:** `/api/sponsor` auto-funds an ephemeral Friendbot sponsor keypair and enforces a strict `10 XLM` outer fee cap (`MAX_SPONSOR_CAP = 100_000_000` stroops). Production mainnet deployment requires a secret-managed sponsor key, contract/method allowlists, authentication, and rate limiting.
-- **Sandbox preview mode:** `/api/mpp?mode=sandbox` exists for instant zero-wallet browser demos (set `ALLOW_SANDBOX_MPP=false` in production). Server mode always governs — `Authorization` headers cannot downgrade `onchain` to `sandbox`, and channel contracts are strictly allowlisted.
+- **Sandbox preview mode:** `/api/mpp?mode=sandbox` exists for instant zero-wallet wire previews (set `ALLOW_SANDBOX_MPP=false` in production) and does **not** complete Judge Tour step 4. Server mode always governs — `Authorization` headers cannot downgrade `onchain` to `sandbox`, and channel contracts are strictly allowlisted.
 - **No external audit:** Quasar is an open-source reference implementation deployed and tested on **Stellar Testnet**. It has not undergone an external security audit and must not hold Mainnet value prior to audit.
 
 ## License

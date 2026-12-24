@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   ExternalLink,
   Layers,
+  Loader2,
   Plus,
   Shield,
   ShieldAlert,
@@ -46,13 +47,14 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   const {
     session,
     busyStep,
+    busyAction,
     openLiveChannelOnChain,
     buyMppApiBatch,
-    markHttp402MissionComplete,
     closeLiveChannelOnChain,
     testRogueFirewallOnChain,
     toggleKillSwitchOnChain,
   } = useSandbox();
+  const [previewBusy, setPreviewBusy] = useState(false);
 
   const [demoAgent] = useState(() => Keypair.random());
   const defaultVaultTarget =
@@ -74,6 +76,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
 
   // Direct HTTP 402 MPP test against `/api/mpp?mode=sandbox` (works instantly even before deploying a vault)
   async function handleInstantHttp402Test() {
+    setPreviewBusy(true);
     try {
       const chContract =
         session?.channelContractId ||
@@ -146,10 +149,16 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           quantumRecommendation: latestRec,
         });
       }
-      markHttp402MissionComplete();
-      setLog((prev) => [lines.join("\n"), ...prev]);
+      // Do NOT mark Judge Tour step 4 complete from sandbox preview; only
+      // real `mode=onchain` RPC-verified calls in `buyMppApiBatch()` count.
+      setLog((prev) => [
+        `[SANDBOX PREVIEW — NOT COUNTED FOR JUDGE TOUR]\n${lines.join("\n")}`,
+        ...prev,
+      ]);
     } catch (err) {
       setLog((prev) => [`HTTP 402 error: ${String(err)}`, ...prev]);
+    } finally {
+      setPreviewBusy(false);
     }
   }
 
@@ -299,7 +308,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
         </div>
 
         <div className="grid-2">
-          <div className="panel">
+          <div id="tour-mpp" className="panel tour-target">
             <div className="panel-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Zap size={18} color="#ffffff" />
@@ -383,17 +392,6 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
             <div className="cta-row" style={{ marginTop: 18 }}>
               <button
                 className="btn-primary-pill"
-                disabled={Boolean(busyStep)}
-                onClick={() => handleInstantHttp402Test()}
-              >
-                Test Live /api/mpp (HTTP 402)
-                <span className="btn-plus-disc" aria-hidden="true">
-                  <Plus size={15} strokeWidth={2.5} />
-                </span>
-              </button>
-
-              <button
-                className="btn-glass-pill"
                 disabled={
                   !session ||
                   !session.agentGranted ||
@@ -402,7 +400,16 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 }
                 onClick={() => handleOpenChannel().catch(() => {})}
               >
-                1. Open 5 XLM Channel On-Chain
+                {busyAction === "channel-open"
+                  ? "Opening 5 XLM Channel…"
+                  : "1. Open 5 XLM Channel On-Chain"}
+                <span className="btn-plus-disc" aria-hidden="true">
+                  {busyAction === "channel-open" ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Plus size={15} strokeWidth={2.5} />
+                  )}
+                </span>
               </button>
 
               <button
@@ -415,7 +422,12 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 }
                 onClick={() => handleBuyLiveMpp().catch(() => {})}
               >
-                2. Stream 5 On-Chain Verified Calls
+                {busyAction === "channel-stream" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "channel-stream"
+                  ? "Streaming 5 Verified Calls…"
+                  : "2. Stream 5 On-Chain Verified Calls"}
               </button>
 
               <button
@@ -428,15 +440,46 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 }
                 onClick={() => handleCloseChannel().catch(() => {})}
               >
-                3. Settle & Close On-Chain
+                {busyAction === "channel-close" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "channel-close"
+                  ? "Settling & Closing…"
+                  : "3. Settle & Close On-Chain"}
               </button>
 
+              <button
+                className="btn-glass-pill"
+                disabled={Boolean(busyStep) || previewBusy}
+                onClick={() => handleInstantHttp402Test()}
+              >
+                {previewBusy && <Loader2 size={14} className="spin" />}
+                {previewBusy
+                  ? "Running Preview…"
+                  : "Sandbox Wire Preview (No Escrow)"}
+              </button>
+            </div>
+
+            <div
+              id="tour-firewall"
+              className="cta-row tour-target"
+              style={{
+                marginTop: 14,
+                paddingTop: 14,
+                borderTop: "1px solid var(--border)",
+              }}
+            >
               <button
                 className="btn-glass-pill"
                 disabled={!session || Boolean(busyStep)}
                 onClick={() => handleRogueOnChain().catch(() => {})}
               >
-                Test Live On-Chain Rogue Block
+                {busyAction === "rogue-test" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "rogue-test"
+                  ? "Testing Rogue Block…"
+                  : "Test Live On-Chain Rogue Block"}
               </button>
 
               <button
@@ -444,12 +487,39 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 disabled={!session || Boolean(busyStep)}
                 onClick={() => handleKillSwitchOnChain().catch(() => {})}
               >
-                <ShieldAlert size={15} />
-                {session && !session.agentGranted
+                {busyAction === "kill-switch" ? (
+                  <Loader2 size={15} className="spin" />
+                ) : (
+                  <ShieldAlert size={15} />
+                )}
+                {busyAction === "kill-switch"
+                  ? session && !session.agentGranted
+                    ? "Re-Granting Session…"
+                    : "Revoking Agent…"
+                  : session && !session.agentGranted
                   ? "Re-Grant Session On-Chain"
                   : "Execute On-Chain Kill Switch"}
               </button>
             </div>
+
+            {!session && (
+              <div className="inline-hint">
+                <span>
+                  Deploy a live Testnet vault above to unlock channels, firewall blocks &amp; kill switch.
+                </span>
+                <button
+                  type="button"
+                  className="preset-chip"
+                  onClick={() =>
+                    document
+                      .getElementById("tour-deploy")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                  }
+                >
+                  Jump to Deploy
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="panel">
@@ -561,9 +631,10 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
             </div>
           ) : (
             <p className="body-text">
-              Click <strong>Test Live /api/mpp (HTTP 402)</strong> or open a 5
-              XLM channel and click <strong>2. Stream 5 On-Chain Verified Calls</strong>{" "}
-              above to inspect the real HTTP <code>402</code> challenge,{" "}
+              Open a 5 XLM channel and click{" "}
+              <strong>2. Stream 5 On-Chain Verified Calls</strong> above (or{" "}
+              <strong>Sandbox Wire Preview (No Escrow)</strong> for a quick
+              preview) to inspect the real HTTP <code>402</code> challenge,{" "}
               <code>Authorization: Payment</code> voucher, and{" "}
               <code>Payment-Receipt</code> headers exchanged over the wire.
             </p>

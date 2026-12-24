@@ -152,8 +152,8 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
               deployment?.contracts.quasarChannel ||
               "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R",
             QUASAR_AGENT_SECRET: "S...SCOPED_SESSION_KEY_ONLY",
-            QUASAR_SPONSOR_URL: "https://quasar-stellar.pages.dev/api/sponsor",
-            QUASAR_MPP_URL: "https://quasar-stellar.pages.dev/api/mpp",
+            QUASAR_SPONSOR_URL: "https://usequasar.pages.dev/api/sponsor",
+            QUASAR_MPP_URL: "https://usequasar.pages.dev/api/mpp",
           },
         },
       },

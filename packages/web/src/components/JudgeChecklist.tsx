@@ -12,7 +12,7 @@ import { useSandbox } from "../context/SandboxContext";
 import { RoutePath } from "./Navbar";
 
 export const JudgeChecklist: React.FC<{
-  onNavigate: (route: RoutePath) => void;
+  onNavigate: (route: RoutePath, anchorId?: string) => void;
 }> = ({ onNavigate }) => {
   const { missions, session, txHistory } = useSandbox();
   const [open, setOpen] = useState(false);
@@ -23,36 +23,42 @@ export const JudgeChecklist: React.FC<{
     title: string;
     sub: string;
     route: RoutePath;
+    anchorId: string;
   }[] = [
     {
       key: "vaultDeployed",
       title: "1. Deploy Live 50 XLM Vault",
       sub: "CAP-0087 ML-DSA-65 QuasarAccount on Testnet",
       route: "/guardian",
+      anchorId: "tour-deploy",
     },
     {
       key: "passkeyOrDelegatePaid",
       title: "2. Sign via Passkey or P27 Delegate",
       sub: "WebAuthn secp256r1 or Protocol 27 AddressWithDelegates",
       route: "/guardian",
+      anchorId: "tour-passkey",
     },
     {
       key: "muxedInvoiceReconciled",
       title: "3. Pay & Reconcile W... Invoice",
       sub: "CAP-0084 muxed payment + SAC to_muxed_id event",
       route: "/routing",
+      anchorId: "tour-routing",
     },
     {
       key: "http402ChannelStreamed",
-      title: "4. Stream HTTP 402 MPP Vouchers",
-      sub: "Sub-ms Ed25519 commitments verified by /api/mpp",
+      title: "4. Stream On-Chain HTTP 402 MPP",
+      sub: "mode=onchain Channel(id) escrow verified by /api/mpp",
       route: "/agents",
+      anchorId: "tour-mpp",
     },
     {
       key: "firewallOrKillSwitchTested",
       title: "5. Verify Firewall Block / Kill Switch",
       sub: "Live Soroban RPC rogue rejection or revoke_agent",
       route: "/agents",
+      anchorId: "tour-firewall",
     },
   ];
 
@@ -113,7 +119,10 @@ export const JudgeChecklist: React.FC<{
                 <button
                   key={item.key}
                   className={`judge-item ${done ? "done" : ""}`}
-                  onClick={() => onNavigate(item.route)}
+                  onClick={() => {
+                    setOpen(false);
+                    onNavigate(item.route, item.anchorId);
+                  }}
                 >
                   <span className="judge-check">
                     {done ? (

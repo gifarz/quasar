@@ -298,7 +298,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                   <h3 className="card-title">Live Testnet Proofs & Builder Guide</h3>
                   <p className="body-text">
-                    Inspect all deployed Testnet contracts, click through 8
+                    Inspect all deployed Testnet contracts, click through 12
                     verified Stellar Expert transactions, and run the 1 command
                     verification harness locally.
                   </p>

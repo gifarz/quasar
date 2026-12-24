@@ -329,7 +329,7 @@ export const scenes: Scene[] = [
         kicker: "Live on Stellar Testnet",
         title: "Quasar",
         subtitle: "Quantum-safe custody · Bounded AI autonomy · Scalable payments",
-        chips: ["quasar-stellar.pages.dev", "npm run demo", "cargo test --workspace"],
+        chips: ["usequasar.pages.dev", "npm run demo", "cargo test --workspace"],
       });
       await d.untilNarrationEnd(1.5);
     },

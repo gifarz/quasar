@@ -33,7 +33,7 @@ import { handleMppRequest, handleSponsorRequest } from "../packages/web/public/_
 async function main() {
   const isLive = process.argv.includes("--live");
   const isOffline = process.argv.includes("--offline");
-  const baseUrl = "https://quasar-stellar.pages.dev";
+  const baseUrl = "https://usequasar.pages.dev";
   const dispatchMpp = (req: Request, env?: Record<string, string>): Promise<Response> =>
     isLive ? fetch(req) : handleMppRequest(req, env);
   const dispatchSponsor = (req: Request, env?: Record<string, string>): Promise<Response> =>

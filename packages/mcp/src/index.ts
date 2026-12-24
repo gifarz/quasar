@@ -32,7 +32,7 @@ const DEFAULT_CHANNEL =
 const DEFAULT_RPC =
   process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
 const DEFAULT_MPP_URL =
-  process.env.QUASAR_MPP_URL || "https://quasar-stellar.pages.dev/api/mpp";
+  process.env.QUASAR_MPP_URL || "https://usequasar.pages.dev/api/mpp";
 const DEFAULT_SPONSOR_URL = process.env.QUASAR_SPONSOR_URL || undefined;
 const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
 

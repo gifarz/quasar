@@ -84,13 +84,27 @@ export interface MppCallTrace {
   receiptHeader: string;
 }
 
+export interface LiveNotice {
+  id: number;
+  tone: "success" | "warning" | "error";
+  title: string;
+  detail?: string;
+  txHash?: string;
+  sponsored?: boolean;
+}
+
 interface SandboxContextValue {
   session: LiveVaultSession | null;
   vaultOnChainState: OnChainVaultState | null;
   gaslessEnabled: boolean;
   setGaslessEnabled: (v: boolean) => void;
   busyStep: string | null;
+  busyAction: string | null;
+  busySince: number | null;
   lastError: string | null;
+  clearError: () => void;
+  lastNotice: LiveNotice | null;
+  clearNotice: () => void;
   txHistory: LiveTxEntry[];
   paidInvoices: Record<string, PaidInvoiceRecord>;
   missions: JudgeMissions;
@@ -192,8 +206,34 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   const [vaultOnChainState, setVaultOnChainState] =
     useState<OnChainVaultState | null>(null);
   const [gaslessEnabled, setGaslessState] = useState<boolean>(true);
-  const [busyStep, setBusyStep] = useState<string | null>(null);
+  const [busyStep, setBusyStepState] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [busySince, setBusySince] = useState<number | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [lastNotice, setLastNotice] = useState<LiveNotice | null>(null);
+
+  function setBusyStep(step: string | null, action?: string | null) {
+    setBusyStepState(step);
+    if (step === null) {
+      setBusyAction(null);
+      setBusySince(null);
+    } else {
+      if (action !== undefined) setBusyAction(action);
+      setBusySince((cur) => cur ?? Date.now());
+    }
+  }
+
+  function clearError() {
+    setLastError(null);
+  }
+
+  function clearNotice() {
+    setLastNotice(null);
+  }
+
+  function pushNotice(notice: Omit<LiveNotice, "id">) {
+    setLastNotice({ ...notice, id: Date.now() + Math.floor(Math.random() * 1000) });
+  }
   const [txHistory, setTxHistory] = useState<LiveTxEntry[]>([]);
   const [paidInvoices, setPaidInvoices] = useState<
     Record<string, PaidInvoiceRecord>
@@ -354,6 +394,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setPaidInvoices({});
     setMissions(INITIAL_MISSIONS);
     setLastError(null);
+    setLastNotice(null);
   }
 
   function recordTx(label: string, hash: string, sponsoredBy?: string) {
@@ -366,6 +407,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       },
       ...prev,
     ]);
+    pushNotice({
+      tone: "success",
+      title: label,
+      txHash: hash,
+      sponsored: Boolean(sponsoredBy),
+    });
   }
 
   async function refreshBalance(target?: LiveVaultSession) {
@@ -394,7 +441,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       setBusyStep(
-        "Generating ML-DSA-65 Guardian & funding Testnet accounts via Friendbot..."
+        "Generating ML-DSA-65 Guardian & funding Testnet accounts via Friendbot...",
+        "deploy"
       );
       const feePayer = Keypair.random();
       const payee = Keypair.random();
@@ -536,7 +584,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       setBusyStep(
         preferHardware
           ? "Prompting device WebAuthn Passkey (TouchID / Windows Hello)..."
-          : "Generating Web Crypto P-256 Passkey..."
+          : "Generating Web Crypto P-256 Passkey...",
+        preferHardware ? "passkey-hw" : "passkey-sw"
       );
       const pk = preferHardware
         ? await createBrowserPasskey()
@@ -574,7 +623,10 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     const pk = session.passkey;
     setLastError(null);
     try {
-      setBusyStep("Signing 0.25 XLM Soroban transfer with WebAuthn Passkey...");
+      setBusyStep(
+        "Signing 0.25 XLM Soroban transfer with WebAuthn Passkey...",
+        "passkey-pay"
+      );
       const res = await session.client.transferFromAccount(
         session.xlmSac,
         session.payee.publicKey(),
@@ -625,7 +677,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
             "Varial / Freighter extension not detected. Click 'Register Instant G... Delegate' right next to it to test Protocol 27 without an extension."
           );
         }
-        setBusyStep("Connecting Varial / Freighter Stellar wallet...");
+        setBusyStep("Connecting Varial / Freighter Stellar wallet...", "delegate-ext");
         const access = await freighter.requestAccess();
         const addr =
           typeof access === "string" ? access : access?.address || "";
@@ -636,7 +688,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         del = { address: addr, mode: "varial" };
       } else {
         setBusyStep(
-          "Creating & funding browser G... account via Friendbot for Protocol 27 delegation..."
+          "Creating & funding browser G... account via Friendbot for Protocol 27 delegation...",
+          "delegate-instant"
         );
         const kp = Keypair.random();
         await fundFriendbot(kp.publicKey());
@@ -676,7 +729,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       setBusyStep(
-        "Signing Protocol 27 AddressWithDelegates transfer (0.25 XLM)..."
+        "Signing Protocol 27 AddressWithDelegates transfer (0.25 XLM)...",
+        "delegate-pay"
       );
       const freighter = (
         window as unknown as { freighterApi?: FreighterGlobal }
@@ -737,7 +791,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       setBusyStep(
-        "Signing set_operator_limit with FIPS 204 ML-DSA-65 on Stellar Testnet..."
+        "Signing set_operator_limit with FIPS 204 ML-DSA-65 on Stellar Testnet...",
+        "raise-cap"
       );
       const res = await session.client.setOperatorLimit(
         session.xlmSac,
@@ -771,7 +826,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       if (baseContract !== session.vendorContractId) {
         setBusyStep(
-          "Allowlisting custom vendor contract via ML-DSA-65 Guardian..."
+          "Allowlisting custom vendor contract via ML-DSA-65 Guardian...",
+          `invoice-${virtualId.toString()}`
         );
         const nowSecs = BigInt(Math.floor(Date.now() / 1000));
         const gRes = await session.client.grantAgent(
@@ -802,7 +858,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const muxedAddr = encodeMuxedContract(baseContract, virtualId);
       setBusyStep(
-        `Paying 0.5 XLM to CAP-0084 W... Invoice #${virtualId} on Testnet...`
+        `Paying 0.5 XLM to CAP-0084 W... Invoice #${virtualId} on Testnet...`,
+        `invoice-${virtualId.toString()}`
       );
       const tx = await session.client.transferFromAccount(
         session.xlmSac,
@@ -853,7 +910,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       setBusyStep(
-        "Escrowing 5.0 XLM into QuasarChannel on Stellar Testnet..."
+        "Escrowing 5.0 XLM into QuasarChannel on Stellar Testnet...",
+        "channel-open"
       );
       const tx = await session.client.openChannel(
         session.payee.publicKey(),
@@ -906,7 +964,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       setBusyStep(
-        "Negotiating HTTP 402 Payment Required challenge (mode=onchain)..."
+        "Negotiating HTTP 402 Payment Required challenge (mode=onchain)...",
+        "channel-stream"
       );
       const chContract = session.channelContractId;
       const chId = session.activeChannelId;
@@ -1002,7 +1061,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       const chId = session.activeChannelId;
       const cumulative = session.channelCumulative;
       setBusyStep(
-        `Settling Channel #${chId} on Stellar Testnet & refunding remainder...`
+        `Settling Channel #${chId} on Stellar Testnet & refunding remainder...`,
+        "channel-close"
       );
       const tx = await session.client.closeChannel(
         chId,
@@ -1042,22 +1102,34 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
     setBusyStep(
-      "Submitting unauthorized Agent transfer against live Soroban Testnet RPC..."
+      "Submitting unauthorized Agent transfer against live Soroban Testnet RPC...",
+      "rogue-test"
     );
+    let txHash: string | null = null;
     try {
       const rogue = Keypair.random();
-      await session.client.transferFromAccount(
-        session.xlmSac,
-        rogue.publicKey(),
-        10_000_000n,
-        session.feePayer,
-        [{ kind: "agent", keypair: session.agent }]
-      );
-      throw new Error("Unexpected: rogue transfer should have been rejected!");
-    } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err);
-      setMissions((m) => ({ ...m, firewallOrKillSwitchTested: true }));
-      return `REJECTED LIVE BY STELLAR TESTNET RPC: ${raw}`;
+      try {
+        const res = await session.client.transferFromAccount(
+          session.xlmSac,
+          rogue.publicKey(),
+          10_000_000n,
+          session.feePayer,
+          [{ kind: "agent", keypair: session.agent }]
+        );
+        txHash = res.hash;
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : String(err);
+        setMissions((m) => ({ ...m, firewallOrKillSwitchTested: true }));
+        pushNotice({
+          tone: "success",
+          title: "Firewall Blocked Rogue Transfer",
+          detail: raw.slice(0, 180),
+        });
+        return `REJECTED LIVE BY STELLAR TESTNET RPC: ${raw}`;
+      }
+      const msg = `SECURITY FAILURE: rogue transfer unexpectedly succeeded: ${txHash}`;
+      setLastError(msg);
+      throw new Error(msg);
     } finally {
       setBusyStep(null);
     }
@@ -1069,7 +1141,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       if (session.agentGranted) {
         setBusyStep(
-          "Executing Operator revoke_agent() kill switch on Stellar Testnet..."
+          "Executing Operator revoke_agent() kill switch on Stellar Testnet...",
+          "kill-switch"
         );
         const tx = await session.client.revokeAgent(
           session.agent.rawPublicKey(),
@@ -1087,7 +1160,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         return tx.hash;
       } else {
         setBusyStep(
-          "Re-granting scoped Agent session on Testnet via ML-DSA-65 Guardian..."
+          "Re-granting scoped Agent session on Testnet via ML-DSA-65 Guardian...",
+          "kill-switch"
         );
         const nowSecs = BigInt(Math.floor(Date.now() / 1000));
         const tx = await session.client.grantAgent(
@@ -1131,7 +1205,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         gaslessEnabled,
         setGaslessEnabled,
         busyStep,
+        busyAction,
+        busySince,
         lastError,
+        clearError,
+        lastNotice,
+        clearNotice,
         txHistory,
         paidInvoices,
         missions,

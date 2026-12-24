@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   GitBranch,
+  Loader2,
   Plus,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
@@ -32,7 +33,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
   onNavigate,
   deployment,
 }) => {
-  const { session, busyStep, paidInvoices, payMuxedInvoiceOnChain } =
+  const { session, busyStep, busyAction, paidInvoices, payMuxedInvoiceOnChain } =
     useSandbox();
   const defaultContract =
     session?.vendorContractId || deployment?.contracts.vendorContract || "";
@@ -109,7 +110,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
         <LiveVaultBar deployment={deployment} />
 
         {/* CFO VIRTUAL INVOICE RECONCILIATION TABLE */}
-        <div className="panel" style={{ marginBottom: 24 }}>
+        <div id="tour-routing" className="panel tour-target" style={{ marginBottom: 24 }}>
           <div className="panel-header">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <FileSpreadsheet size={18} color="#ffffff" />
@@ -182,7 +183,18 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                           disabled={!session || Boolean(busyStep)}
                           onClick={() => handlePayInvoiceId(inv.id).catch(() => {})}
                         >
-                          Pay Live
+                          {busyAction === `invoice-${inv.id}` ? (
+                            <>
+                              <Loader2
+                                size={12}
+                                className="spin"
+                                style={{ verticalAlign: "middle", marginRight: 5 }}
+                              />
+                              Paying…
+                            </>
+                          ) : (
+                            "Pay Live"
+                          )}
                         </button>
                       </>
                     )}
@@ -191,6 +203,23 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
               );
             })}
           </div>
+
+          {!session && (
+            <div className="inline-hint">
+              <span>Deploy a live Testnet vault above to pay &amp; reconcile W… invoices.</span>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() =>
+                  document
+                    .getElementById("tour-deploy")
+                    ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                }
+              >
+                Jump to Deploy
+              </button>
+            </div>
+          )}
         </div>
 
         {/* CUSTOM ENCODER & DECODER */}
@@ -254,9 +283,15 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                 handlePayInvoiceId(encoded.decodedId).catch(() => {})
               }
             >
-              Pay 0.5 XLM to Invoice #{encoded?.decodedId ?? virtualId} On Testnet
+              {busyAction === `invoice-${encoded?.decodedId ?? virtualId}`
+                ? `Paying Invoice #${encoded?.decodedId ?? virtualId}…`
+                : `Pay 0.5 XLM to Invoice #${encoded?.decodedId ?? virtualId} On Testnet`}
               <span className="btn-plus-disc" aria-hidden="true">
-                <Plus size={15} strokeWidth={2.5} />
+                {busyAction === `invoice-${encoded?.decodedId ?? virtualId}` ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Plus size={15} strokeWidth={2.5} />
+                )}
               </span>
             </button>
           </div>
