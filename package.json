@@ -22,10 +22,10 @@
     "video:tts": "npx tsx scripts/demo-video/tts.ts",
     "video:record": "npx tsx scripts/demo-video/record.ts",
     "video:compose": "npx tsx scripts/demo-video/compose.ts",
-    "video": "npm run video:tts && npm run video:record && npm run video:compose",
+    "video": "npx tsx scripts/demo-video/tts.ts && npx tsx scripts/demo-video/record.ts && npx tsx scripts/demo-video/compose.ts",
     "video:cut:tts": "npx tsx scripts/judge-cut/tts.ts",
     "video:cut:build": "npx tsx scripts/judge-cut/build.ts",
-    "video:cut": "npm run video:cut:tts && npm run video:cut:build"
+    "video:cut": "npx tsx scripts/judge-cut/tts.ts && npx tsx scripts/judge-cut/build.ts"
   },
   "engines": {
     "node": ">=22.12"
