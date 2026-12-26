@@ -15,9 +15,13 @@
 import readline from "node:readline";
 import { Asset, Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
 import {
+  QuasarAssetCode,
   QuasarClient,
+  USDC_TESTNET_SAC,
+  XLM_TESTNET_SAC,
   decodeMuxedContract,
   encodeMuxedContract,
+  getAssetSac,
   signChannelCommitment,
 } from "../../sdk/src/index.js";
 // @ts-expect-error plain JS Cloudflare Worker module for offline/local HTTP 402 fallback
@@ -34,13 +38,14 @@ const DEFAULT_RPC =
 const DEFAULT_MPP_URL =
   process.env.QUASAR_MPP_URL || "https://usequasar.pages.dev/api/mpp";
 const DEFAULT_SPONSOR_URL = process.env.QUASAR_SPONSOR_URL || undefined;
-const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
+const XLM_SAC = XLM_TESTNET_SAC;
+const USDC_SAC = USDC_TESTNET_SAC;
 
 const TOOLS = [
   {
     name: "quasar_vault_status",
     description:
-      "Read live Stellar Testnet state of a Quasar post-quantum smart treasury (C...): XLM balance, CAP-0087 ML-DSA-65 Guardian fingerprint, Operator rolling spend window, and active Agent session limits.",
+      "Read live Stellar Testnet state of a Quasar post-quantum smart treasury (C...): XLM & real Circle Testnet USDC balances, CAP-0087 ML-DSA-65 Guardian fingerprint, live Reflector SEP-40 USD caps, freeze state, and active Agent session limits.",
     inputSchema: {
       type: "object",
       properties: {
@@ -73,7 +78,7 @@ const TOOLS = [
   {
     name: "quasar_pay_muxed_invoice",
     description:
-      "Pay a CAP-0084 W... virtual invoice from the Quasar treasury using the scoped Agent session key and reconcile the on-chain to_muxed_id SAC event.",
+      "Pay a CAP-0084 W... virtual invoice in USDC or XLM from the Quasar treasury using the scoped Agent session key and reconcile the on-chain to_muxed_id SAC event.",
     inputSchema: {
       type: "object",
       properties: {
@@ -85,12 +90,21 @@ const TOOLS = [
           type: "string",
           description: "64-bit virtual invoice number (e.g. '42').",
         },
+        asset: {
+          type: "string",
+          enum: ["USDC", "XLM"],
+          description: "Asset to pay in ('USDC' for Circle Testnet USDC SAC or 'XLM' for native SAC; default 'XLM').",
+        },
+        amount: {
+          type: "string",
+          description: "Amount in asset units (e.g. '2.50' USDC or '0.5' XLM).",
+        },
         amountXlm: {
           type: "string",
-          description: "Amount in XLM (e.g. '0.5').",
+          description: "Deprecated alias for amount when paying in XLM.",
         },
       },
-      required: ["vendorContractId", "invoiceId", "amountXlm"],
+      required: ["vendorContractId", "invoiceId"],
     },
   },
   {
@@ -156,13 +170,18 @@ async function executeTool(
   });
 
   if (name === "quasar_vault_status") {
-    const state = await client.inspectVaultState(
-      XLM_SAC,
-      agentKp ? agentKp.rawPublicKey() : undefined
-    );
+    const [state, usdcStroops] = await Promise.all([
+      client.inspectVaultState(
+        XLM_SAC,
+        agentKp ? agentKp.rawPublicKey() : undefined
+      ),
+      client.getBalance(USDC_SAC, accountContractId),
+    ]);
     return serializeBigInts({
       ...state,
       balanceXlm: (Number(state.balanceStroops) / 1e7).toFixed(2),
+      balanceUsdc: (Number(usdcStroops) / 1e7).toFixed(2),
+      usdcSac: USDC_SAC,
       configuredAgentPublicKey: agentKp ? agentKp.publicKey() : null,
     });
   }
@@ -196,11 +215,15 @@ async function executeTool(
     }
     const vendor = String(args.vendorContractId);
     const invoiceId = BigInt(String(args.invoiceId));
-    const stroops = BigInt(Math.round(Number(args.amountXlm) * 1e7));
+    const asset: QuasarAssetCode =
+      String(args.asset || "XLM").toUpperCase() === "USDC" ? "USDC" : "XLM";
+    const rawAmount = args.amount ?? args.amountXlm ?? "0.5";
+    const stroops = BigInt(Math.round(Number(rawAmount) * 1e7));
+    const tokenSac = getAssetSac(asset);
     const wAddress = encodeMuxedContract(vendor, invoiceId);
 
     const tx = await client.transferFromAccount(
-      XLM_SAC,
+      tokenSac,
       wAddress,
       stroops,
       feePayerKp,
@@ -209,6 +232,8 @@ async function executeTool(
     const receipt = await client.reconcileMuxedTransfer(tx.hash);
     return serializeBigInts({
       txHash: tx.hash,
+      asset,
+      tokenSac,
       sponsoredBy: tx.sponsoredBy ?? null,
       wAddress,
       reconciledReceipt: receipt,
@@ -371,11 +396,12 @@ async function runSelfTest() {
 
   const vaultRes = (await executeTool("quasar_vault_status", {})) as {
     balanceXlm: string;
+    balanceUsdc: string;
     guardianBytes: number;
     guardianSha256Hex: string;
   };
   console.log(
-    `[4/5] quasar_vault_status (live Testnet RPC) -> Balance: ${vaultRes.balanceXlm} XLM | ML-DSA-65 Guardian: ${vaultRes.guardianBytes}B (${vaultRes.guardianSha256Hex.slice(0, 14)}...)`
+    `[4/5] quasar_vault_status (live Testnet RPC) -> Balance: ${vaultRes.balanceXlm} XLM / ${vaultRes.balanceUsdc} USDC | ML-DSA-65 Guardian: ${vaultRes.guardianBytes}B (${vaultRes.guardianSha256Hex.slice(0, 14)}...)`
   );
   if (vaultRes.guardianBytes !== 1952) {
     throw new Error("Expected 1952-byte ML-DSA-65 Guardian key from live Testnet vault");

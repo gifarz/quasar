@@ -11,12 +11,17 @@ import {
   GuardianKeypair,
   MuxedTransferReceipt,
   OnChainVaultState,
+  QuasarAssetCode,
   QuasarClient,
   REFLECTOR_TESTNET_ORACLE,
   RegisteredPasskey,
+  USDC_TESTNET_SAC,
+  XLM_TESTNET_SAC,
+  acquireTestnetUsdcViaDex,
   createBrowserPasskey,
   createSoftwarePasskey,
   encodeMuxedContract,
+  ensureUsdcTrustline,
   generateGuardianKeypair,
   signChannelCommitment,
   signWithBrowserPasskey,
@@ -37,6 +42,7 @@ export interface PaidInvoiceRecord {
   muxedAddress: string;
   ledger?: number;
   amountXlm: string;
+  asset?: QuasarAssetCode;
   reconciledMuxedId?: string;
 }
 
@@ -59,16 +65,21 @@ export interface LiveVaultSession {
   channelContractId: string;
   vendorContractId: string;
   xlmSac: string;
+  usdcSac: string;
   feePayer: Keypair;
   payee: Keypair;
   operator: Keypair;
   agent: Keypair;
+  usdcAgent: Keypair;
   guardian: GuardianKeypair;
   passkey: RegisteredPasskey | null;
   delegate: DelegatedWalletState | null;
   balanceXlm: string;
+  balanceUsdc: string;
   agentGranted: boolean;
+  usdcAgentGranted: boolean;
   activeChannelId: bigint | null;
+  activeChannelAsset: QuasarAssetCode;
   channelCumulative: bigint;
   lastChannelSig: Uint8Array | null;
   client: QuasarClient;
@@ -83,6 +94,10 @@ export interface MppCallTrace {
   replayStore?: string;
   quantumPosture: string;
   testnetLedger: number | null;
+  reflectorFx?: {
+    oracle?: string;
+    rates?: Record<string, { usd: number; timestamp: number }>;
+  } | null;
   requestHeader: string;
   receiptHeader: string;
 }
@@ -110,6 +125,9 @@ export interface LiveNotice {
 interface SandboxContextValue {
   session: LiveVaultSession | null;
   vaultOnChainState: OnChainVaultState | null;
+  usdcVaultOnChainState: OnChainVaultState | null;
+  selectedAsset: QuasarAssetCode;
+  setSelectedAsset: (a: QuasarAssetCode) => void;
   gaslessEnabled: boolean;
   setGaslessEnabled: (v: boolean) => void;
   busyStep: string | null;
@@ -128,19 +146,25 @@ interface SandboxContextValue {
   resetLiveVault: () => void;
   refreshBalance: (target?: LiveVaultSession) => Promise<void>;
   registerPasskeyOnChain: (preferHardware: boolean) => Promise<string>;
-  payWithPasskeyOnChain: () => Promise<string>;
+  payWithPasskeyOnChain: (asset?: QuasarAssetCode) => Promise<string>;
   registerDelegateOnChain: (preferExternalWallet: boolean) => Promise<string>;
-  payWithDelegateOnChain: () => Promise<string>;
+  payWithDelegateOnChain: (asset?: QuasarAssetCode) => Promise<string>;
   rotateLimitWithGuardianOnChain: () => Promise<string>;
   payMuxedInvoiceOnChain: (
     baseContract: string,
-    virtualId: bigint
+    virtualId: bigint,
+    asset?: QuasarAssetCode,
+    amountStroops?: bigint
   ) => Promise<{
     txHash: string;
     muxedAddr: string;
     receipt: MuxedTransferReceipt | null;
   }>;
-  openLiveChannelOnChain: () => Promise<{ txHash: string; channelId: bigint }>;
+  openLiveChannelOnChain: (asset?: QuasarAssetCode) => Promise<{
+    txHash: string;
+    channelId: bigint;
+    asset: QuasarAssetCode;
+  }>;
   buyMppApiBatch: (
     calls?: number,
     targetToScan?: string
@@ -153,6 +177,7 @@ interface SandboxContextValue {
     txHash: string;
     paidXlm: string;
     refundedXlm: string;
+    asset: QuasarAssetCode;
   }>;
   testRogueFirewallOnChain: () => Promise<string>;
   runPromptInjectionSuiteOnChain: () => Promise<AttackVectorResult[]>;
@@ -164,14 +189,15 @@ interface SandboxContextValue {
 
 const SandboxContext = createContext<SandboxContextValue | null>(null);
 
-const STORAGE_KEY = "quasar.liveVault.v4";
+const STORAGE_KEY = "quasar.liveVault.v5";
 const DEFAULT_WASM_HASH =
   "e0db7eb29c53b21fdc2fec66d470156a29b49eeda77de1fe40f7e3691a7d3f9e";
 const DEFAULT_CHANNEL_ID =
   "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
 const DEFAULT_VENDOR_ID =
   "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD";
-const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
+const XLM_SAC = XLM_TESTNET_SAC;
+const USDC_SAC = USDC_TESTNET_SAC;
 
 const INITIAL_MISSIONS: JudgeMissions = {
   vaultDeployed: false,
@@ -223,6 +249,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   const [session, setSession] = useState<LiveVaultSession | null>(null);
   const [vaultOnChainState, setVaultOnChainState] =
     useState<OnChainVaultState | null>(null);
+  const [usdcVaultOnChainState, setUsdcVaultOnChainState] =
+    useState<OnChainVaultState | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<QuasarAssetCode>("USDC");
   const [gaslessEnabled, setGaslessState] = useState<boolean>(true);
   const [busyStep, setBusyStepState] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -297,10 +326,14 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         channelContractId: saved.channelContractId,
         vendorContractId: saved.vendorContractId,
         xlmSac: saved.xlmSac || XLM_SAC,
+        usdcSac: saved.usdcSac || USDC_SAC,
         feePayer: Keypair.fromSecret(saved.feePayerSecret),
         payee: Keypair.fromSecret(saved.payeeSecret),
         operator: Keypair.fromSecret(saved.operatorSecret),
         agent: Keypair.fromSecret(saved.agentSecret),
+        usdcAgent: saved.usdcAgentSecret
+          ? Keypair.fromSecret(saved.usdcAgentSecret)
+          : Keypair.fromSecret(saved.agentSecret),
         guardian: {
           publicKey: hexToBytes(saved.guardianPubHex),
           secretKey: hexToBytes(saved.guardianSecHex),
@@ -321,11 +354,14 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           : null,
         delegate,
         balanceXlm: saved.balanceXlm || "50.00",
+        balanceUsdc: saved.balanceUsdc || "25.00",
         agentGranted: saved.agentGranted ?? true,
+        usdcAgentGranted: saved.usdcAgentGranted ?? true,
         activeChannelId:
           saved.activeChannelId !== null && saved.activeChannelId !== undefined
             ? BigInt(saved.activeChannelId)
             : null,
+        activeChannelAsset: saved.activeChannelAsset === "USDC" ? "USDC" : "XLM",
         channelCumulative: BigInt(saved.channelCumulative || "0"),
         lastChannelSig: saved.lastChannelSigHex
           ? hexToBytes(saved.lastChannelSigHex)
@@ -338,18 +374,22 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       if (saved.paidInvoices) setPaidInvoices(saved.paidInvoices);
       if (saved.missions) setMissions({ ...INITIAL_MISSIONS, ...saved.missions });
 
-      // Refresh live balance & contract state in the background
-      client
-        .inspectVaultState(restored.xlmSac, restored.agent.rawPublicKey())
-        .then((st) => {
-          setVaultOnChainState(st);
-          const bal = (Number(st.balanceStroops) / 1e7).toFixed(2);
+      // Refresh live XLM & Circle USDC balances & contract state in the background
+      Promise.all([
+        client.inspectVaultState(restored.xlmSac, restored.agent.rawPublicKey()),
+        client.inspectVaultState(restored.usdcSac, restored.usdcAgent.rawPublicKey()),
+      ])
+        .then(([stXlm, stUsdc]) => {
+          setVaultOnChainState(stXlm);
+          setUsdcVaultOnChainState(stUsdc);
           setSession((cur) =>
             cur
               ? {
                   ...cur,
-                  balanceXlm: bal,
-                  agentGranted: st.agentSession !== null,
+                  balanceXlm: (Number(stXlm.balanceStroops) / 1e7).toFixed(2),
+                  balanceUsdc: (Number(stUsdc.balanceStroops) / 1e7).toFixed(2),
+                  agentGranted: stXlm.agentSession !== null,
+                  usdcAgentGranted: stUsdc.agentSession !== null,
                 }
               : cur
           );
@@ -369,10 +409,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         channelContractId: session.channelContractId,
         vendorContractId: session.vendorContractId,
         xlmSac: session.xlmSac,
+        usdcSac: session.usdcSac,
         feePayerSecret: session.feePayer.secret(),
         payeeSecret: session.payee.secret(),
         operatorSecret: session.operator.secret(),
         agentSecret: session.agent.secret(),
+        usdcAgentSecret: session.usdcAgent.secret(),
         guardianPubHex: bytesToHex(session.guardian.publicKey),
         guardianSecHex: bytesToHex(session.guardian.secretKey),
         hardwarePasskey:
@@ -394,11 +436,14 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           : null,
         balanceXlm: session.balanceXlm,
+        balanceUsdc: session.balanceUsdc,
         agentGranted: session.agentGranted,
+        usdcAgentGranted: session.usdcAgentGranted,
         activeChannelId:
           session.activeChannelId !== null
             ? session.activeChannelId.toString()
             : null,
+        activeChannelAsset: session.activeChannelAsset,
         channelCumulative: session.channelCumulative.toString(),
         lastChannelSigHex: session.lastChannelSig
           ? bytesToHex(session.lastChannelSig)
@@ -418,6 +463,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     localStorage.removeItem(STORAGE_KEY);
     setSession(null);
     setVaultOnChainState(null);
+    setUsdcVaultOnChainState(null);
     setTxHistory([]);
     setPaidInvoices({});
     setMissions(INITIAL_MISSIONS);
@@ -446,18 +492,20 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
   async function refreshBalance(target?: LiveVaultSession) {
     const s = target ?? session;
     if (!s) return;
-    const st = await s.client.inspectVaultState(
-      s.xlmSac,
-      s.agent.rawPublicKey()
-    );
-    setVaultOnChainState(st);
-    const formatted = (Number(st.balanceStroops) / 1e7).toFixed(2);
+    const [stXlm, stUsdc] = await Promise.all([
+      s.client.inspectVaultState(s.xlmSac, s.agent.rawPublicKey()),
+      s.client.inspectVaultState(s.usdcSac, s.usdcAgent.rawPublicKey()),
+    ]);
+    setVaultOnChainState(stXlm);
+    setUsdcVaultOnChainState(stUsdc);
     setSession((cur) =>
       cur
         ? {
             ...cur,
-            balanceXlm: formatted,
-            agentGranted: st.agentSession !== null,
+            balanceXlm: (Number(stXlm.balanceStroops) / 1e7).toFixed(2),
+            balanceUsdc: (Number(stUsdc.balanceStroops) / 1e7).toFixed(2),
+            agentGranted: stXlm.agentSession !== null,
+            usdcAgentGranted: stUsdc.agentSession !== null,
           }
         : cur
     );
@@ -476,11 +524,20 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       const payee = Keypair.random();
       const operator = Keypair.random();
       const agent = Keypair.random();
+      const usdcAgent = Keypair.random();
       const guardian = generateGuardianKeypair();
 
       await Promise.all([
         fundFriendbot(feePayer.publicKey()),
         fundFriendbot(payee.publicKey()),
+      ]);
+
+      setBusyStep(
+        "Acquiring 25 real Circle Testnet USDC via native Stellar SDEX liquidity..."
+      );
+      await Promise.all([
+        acquireTestnetUsdcViaDex(feePayer, "25"),
+        ensureUsdcTrustline(payee),
       ]);
 
       const wasmHashHex =
@@ -508,17 +565,18 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       });
 
       setBusyStep(
-        "Funding vault with 50 XLM & configuring ML-DSA-65 policies on-chain..."
+        "Funding vault with 50 XLM & 25 real Circle Testnet USDC..."
+      );
+      const feePayerScVal = xdr.ScVal.scvAddress(
+        xdr.ScAddress.scAddressTypeAccount(
+          xdr.PublicKey.publicKeyTypeEd25519(feePayer.rawPublicKey())
+        )
       );
       const fundRes = await client.invoke(
         XLM_SAC,
         "transfer",
         [
-          xdr.ScVal.scvAddress(
-            xdr.ScAddress.scAddressTypeAccount(
-              xdr.PublicKey.publicKeyTypeEd25519(feePayer.rawPublicKey())
-            )
-          ),
+          feePayerScVal,
           nativeToScVal(deployed.contractId, { type: "address" }),
           nativeToScVal(500_000_000n, { type: "i128" }),
         ],
@@ -526,6 +584,25 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       recordTx("Fund Vault (50 XLM)", fundRes.hash, fundRes.sponsoredBy);
 
+      const fundUsdcRes = await client.invoke(
+        USDC_SAC,
+        "transfer",
+        [
+          feePayerScVal,
+          nativeToScVal(deployed.contractId, { type: "address" }),
+          nativeToScVal(250_000_000n, { type: "i128" }),
+        ],
+        feePayer
+      );
+      recordTx(
+        "Fund Vault (25.00 Circle USDC)",
+        fundUsdcRes.hash,
+        fundUsdcRes.sponsoredBy
+      );
+
+      setBusyStep(
+        "Configuring multi-asset ML-DSA-65 Guardian limits & XLM/USDC agent cards..."
+      );
       const gSigner = [
         { kind: "guardian" as const, secretKey: guardian.secretKey },
       ];
@@ -544,9 +621,25 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         gSigner
       );
       recordTx(
-        "Guardian set_operator_limit (ML-DSA-65)",
+        "Guardian set_operator_limit XLM (ML-DSA-65)",
         limTx.hash,
         limTx.sponsoredBy
+      );
+
+      const usdcLimTx = await client.setOperatorLimit(
+        USDC_SAC,
+        {
+          maxPerTx: 50_000_000n, // 5.00 USDC / tx
+          maxPerWindow: 150_000_000n, // 15.00 USDC / hr
+          windowSecs: 3600n,
+        },
+        feePayer,
+        gSigner
+      );
+      recordTx(
+        "Guardian set_operator_limit USDC (ML-DSA-65)",
+        usdcLimTx.hash,
+        usdcLimTx.sponsoredBy
       );
 
       const nowSecs = BigInt(Math.floor(Date.now() / 1000));
@@ -566,29 +659,59 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         gSigner
       );
       recordTx(
-        "Guardian grant_agent (ML-DSA-65)",
+        "Guardian grant_agent XLM (ML-DSA-65)",
         grantTx.hash,
         grantTx.sponsoredBy
       );
 
-      const st = await client.inspectVaultState(XLM_SAC, agent.rawPublicKey());
-      setVaultOnChainState(st);
+      const usdcGrantTx = await client.grantAgent(
+        usdcAgent.rawPublicKey(),
+        {
+          token: USDC_SAC,
+          limit: {
+            maxPerTx: 100_000_000n, // 10.00 USDC / tx
+            maxPerWindow: 200_000_000n, // 20.00 USDC / hr
+            windowSecs: 3600n,
+          },
+          expiresAt: nowSecs + 3600n,
+          recipients: [payee.publicKey(), vendorContractId],
+        },
+        feePayer,
+        gSigner
+      );
+      recordTx(
+        "Guardian grant_agent USDC (ML-DSA-65)",
+        usdcGrantTx.hash,
+        usdcGrantTx.sponsoredBy
+      );
+
+      const [stXlm, stUsdc] = await Promise.all([
+        client.inspectVaultState(XLM_SAC, agent.rawPublicKey()),
+        client.inspectVaultState(USDC_SAC, usdcAgent.rawPublicKey()),
+      ]);
+      setVaultOnChainState(stXlm);
+      setUsdcVaultOnChainState(stUsdc);
 
       const created: LiveVaultSession = {
         accountContractId: deployed.contractId,
         channelContractId,
         vendorContractId,
         xlmSac: XLM_SAC,
+        usdcSac: USDC_SAC,
         feePayer,
         payee,
         operator,
         agent,
+        usdcAgent,
         guardian,
         passkey: null,
         delegate: null,
-        balanceXlm: (Number(st.balanceStroops) / 1e7).toFixed(2),
+        balanceXlm: (Number(stXlm.balanceStroops) / 1e7).toFixed(2),
+        balanceUsdc: (Number(stUsdc.balanceStroops) / 1e7).toFixed(2),
         agentGranted: true,
+        usdcAgentGranted: true,
         activeChannelId: null,
+        activeChannelAsset: "USDC",
         channelCumulative: 0n,
         lastChannelSig: null,
         client,
@@ -654,21 +777,25 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }
 
-  async function payWithPasskeyOnChain(): Promise<string> {
+  async function payWithPasskeyOnChain(asset?: QuasarAssetCode): Promise<string> {
     if (!session || !session.passkey) {
       throw new Error("Register a Passkey on your live vault first.");
     }
     const pk = session.passkey;
+    const useAsset = asset ?? selectedAsset;
+    const tokenSac = useAsset === "USDC" ? session.usdcSac : session.xlmSac;
+    const amountStroops = useAsset === "USDC" ? 5_000_000n : 2_500_000n;
+    const amtLabel = useAsset === "USDC" ? "0.50 USDC" : "0.25 XLM";
     setLastError(null);
     try {
       setBusyStep(
-        "Signing 0.25 XLM Soroban transfer with WebAuthn Passkey...",
+        `Signing ${amtLabel} Soroban transfer with RP-bound WebAuthn Passkey...`,
         "passkey-pay"
       );
       const res = await session.client.transferFromAccount(
-        session.xlmSac,
+        tokenSac,
         session.payee.publicKey(),
-        2_500_000n,
+        amountStroops,
         session.feePayer,
         [
           {
@@ -682,7 +809,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         ]
       );
       recordTx(
-        "WebAuthn Passkey Transfer (0.25 XLM)",
+        `WebAuthn Passkey Transfer (${amtLabel})`,
         res.hash,
         res.sponsoredBy
       );
@@ -759,15 +886,19 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }
 
-  async function payWithDelegateOnChain(): Promise<string> {
+  async function payWithDelegateOnChain(asset?: QuasarAssetCode): Promise<string> {
     if (!session || !session.delegate) {
       throw new Error("Register a Protocol 27 Delegate wallet first.");
     }
     const del = session.delegate;
+    const useAsset = asset ?? selectedAsset;
+    const tokenSac = useAsset === "USDC" ? session.usdcSac : session.xlmSac;
+    const amountStroops = useAsset === "USDC" ? 5_000_000n : 2_500_000n;
+    const amtLabel = useAsset === "USDC" ? "0.50 USDC" : "0.25 XLM";
     setLastError(null);
     try {
       setBusyStep(
-        "Signing Protocol 27 AddressWithDelegates transfer (0.25 XLM)...",
+        `Signing Protocol 27 AddressWithDelegates transfer (${amtLabel})...`,
         "delegate-pay"
       );
       const freighter = (
@@ -775,9 +906,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       ).freighterApi;
 
       const res = await session.client.transferFromAccount(
-        session.xlmSac,
+        tokenSac,
         session.payee.publicKey(),
-        2_500_000n,
+        amountStroops,
         session.feePayer,
         [
           {
@@ -808,7 +939,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         ]
       );
       recordTx(
-        "Protocol 27 Delegated Transfer (0.25 XLM)",
+        `Protocol 27 Delegated Transfer (${amtLabel})`,
         res.hash,
         res.sponsoredBy
       );
@@ -858,9 +989,19 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }
 
-  async function payMuxedInvoiceOnChain(baseContract: string, virtualId: bigint) {
+  async function payMuxedInvoiceOnChain(
+    baseContract: string,
+    virtualId: bigint,
+    asset?: QuasarAssetCode,
+    amountStroops?: bigint
+  ) {
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
+    const useAsset = asset ?? selectedAsset;
+    const tokenSac = useAsset === "USDC" ? session.usdcSac : session.xlmSac;
+    const signerKp = useAsset === "USDC" ? session.usdcAgent : session.agent;
+    const stroops = amountStroops ?? (useAsset === "USDC" ? 10_000_000n : 5_000_000n);
+    const displayAmt = (Number(stroops) / 1e7).toFixed(2);
     try {
       if (baseContract !== session.vendorContractId) {
         setBusyStep(
@@ -869,9 +1010,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         );
         const nowSecs = BigInt(Math.floor(Date.now() / 1000));
         const gRes = await session.client.grantAgent(
-          session.agent.rawPublicKey(),
+          signerKp.rawPublicKey(),
           {
-            token: session.xlmSac,
+            token: tokenSac,
             limit: {
               maxPerTx: 100_000_000n,
               maxPerWindow: 200_000_000n,
@@ -888,7 +1029,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           [{ kind: "guardian", secretKey: session.guardian.secretKey }]
         );
         recordTx(
-          "Allowlist Custom Vendor (ML-DSA-65)",
+          `Allowlist Custom Vendor ${useAsset} (ML-DSA-65)`,
           gRes.hash,
           gRes.sponsoredBy
         );
@@ -896,18 +1037,18 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const muxedAddr = encodeMuxedContract(baseContract, virtualId);
       setBusyStep(
-        `Paying 0.5 XLM to CAP-0084 W... Invoice #${virtualId} on Testnet...`,
+        `Paying ${displayAmt} ${useAsset} to CAP-0084 W... Invoice #${virtualId} on Testnet...`,
         `invoice-${virtualId.toString()}`
       );
       const tx = await session.client.transferFromAccount(
-        session.xlmSac,
+        tokenSac,
         muxedAddr,
-        5_000_000n,
+        stroops,
         session.feePayer,
-        [{ kind: "agent", keypair: session.agent }]
+        [{ kind: "agent", keypair: signerKp }]
       );
       recordTx(
-        `Agent W... Invoice #${virtualId} (0.5 XLM)`,
+        `Agent W... Invoice #${virtualId} (${displayAmt} ${useAsset})`,
         tx.hash,
         tx.sponsoredBy
       );
@@ -927,7 +1068,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           ledger: receipt?.ledger ?? tx.ledger,
           amountXlm: receipt
             ? (Number(receipt.amount) / 1e7).toFixed(2)
-            : "0.50",
+            : displayAmt,
+          asset: useAsset,
           reconciledMuxedId: receipt ? receipt.toMuxedId.toString() : idStr,
         },
       }));
@@ -943,26 +1085,29 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }
 
-  async function openLiveChannelOnChain() {
+  async function openLiveChannelOnChain(asset?: QuasarAssetCode) {
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
+    const useAsset = asset ?? selectedAsset;
+    const tokenSac = useAsset === "USDC" ? session.usdcSac : session.xlmSac;
+    const signerKp = useAsset === "USDC" ? session.usdcAgent : session.agent;
     try {
       setBusyStep(
-        "Escrowing 5.0 XLM into QuasarChannel on Stellar Testnet...",
+        `Escrowing 5.0 ${useAsset} into QuasarChannel on Stellar Testnet...`,
         "channel-open"
       );
       const tx = await session.client.openChannel(
         session.payee.publicKey(),
-        session.xlmSac,
-        session.agent.rawPublicKey(),
+        tokenSac,
+        signerKp.rawPublicKey(),
         50_000_000n,
         1800n,
         session.feePayer,
-        [{ kind: "agent", keypair: session.agent }]
+        [{ kind: "agent", keypair: signerKp }]
       );
       const channelId = BigInt(tx.returnValue as bigint | number | string);
       recordTx(
-        `Open Channel #${channelId} (5.0 XLM Escrow)`,
+        `Open Channel #${channelId} (5.0 ${useAsset} Escrow)`,
         tx.hash,
         tx.sponsoredBy
       );
@@ -971,13 +1116,14 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           ? {
               ...cur,
               activeChannelId: channelId,
+              activeChannelAsset: useAsset,
               channelCumulative: 0n,
               lastChannelSig: null,
             }
           : cur
       );
       await refreshBalance();
-      return { txHash: tx.hash, channelId };
+      return { txHash: tx.hash, channelId, asset: useAsset };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setLastError(msg);
@@ -996,9 +1142,13 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     if (session.activeChannelId === null) {
       throw new Error("Open a live payment channel on Testnet first.");
     }
-    if (!session.agentGranted) {
+    const chAsset = session.activeChannelAsset;
+    const activeGranted =
+      chAsset === "USDC" ? session.usdcAgentGranted : session.agentGranted;
+    if (!activeGranted) {
       throw new Error("Agent session is revoked by Operator kill switch.");
     }
+    const signerKp = chAsset === "USDC" ? session.usdcAgent : session.agent;
     setLastError(null);
     try {
       setBusyStep(
@@ -1017,27 +1167,27 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         probe.headers.get("WWW-Authenticate") ||
         `HTTP ${probe.status} Payment Required`;
 
-      const pubHex = Buffer.from(session.agent.rawPublicKey()).toString("hex");
+      const pubHex = Buffer.from(signerKp.rawPublicKey()).toString("hex");
       let cumulative = session.channelCumulative;
       let latestSig: Uint8Array | null = session.lastChannelSig;
 
       const responses: MppCallTrace[] = [];
 
       setBusyStep(
-        `Streaming ${calls} on-chain escrow-verified MPP vouchers to /api/mpp...`
+        `Streaming ${calls} on-chain escrow-verified ${chAsset} MPP vouchers to /api/mpp...`
       );
       for (let i = 0; i < calls; i++) {
         cumulative += 1_000_000n;
         if (cumulative > 50_000_000n) {
           throw new Error(
-            "Channel deposit (5.0 XLM) fully consumed — close & settle on-chain!"
+            `Channel deposit (5.0 ${chAsset}) fully consumed — close & settle on-chain!`
           );
         }
         const sig = signChannelCommitment(
           chContract,
           chId,
           cumulative,
-          session.agent,
+          signerKp,
           Networks.TESTNET
         );
         latestSig = sig;
@@ -1061,6 +1211,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           quantumPosture:
             body.data?.quantumAudit?.posture || "POST_QUANTUM_READY",
           testnetLedger: body.data?.stellarTestnet?.sequence ?? null,
+          reflectorFx: body.data?.reflectorFx ?? null,
           requestHeader: authHeader,
           receiptHeader:
             paidRes.headers.get("Payment-Receipt") || 'verified="true"',
@@ -1098,9 +1249,10 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     setLastError(null);
     try {
       const chId = session.activeChannelId;
+      const chAsset = session.activeChannelAsset;
       const cumulative = session.channelCumulative;
       setBusyStep(
-        `Settling Channel #${chId} on Stellar Testnet & refunding remainder...`,
+        `Settling ${chAsset} Channel #${chId} on Stellar Testnet & refunding remainder...`,
         "channel-close"
       );
       const tx = await session.client.closeChannel(
@@ -1112,7 +1264,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       const paidXlm = (Number(cumulative) / 1e7).toFixed(2);
       const refundedXlm = (Number(50_000_000n - cumulative) / 1e7).toFixed(2);
       recordTx(
-        `Close Channel #${chId} (${paidXlm} XLM paid, ${refundedXlm} XLM refunded)`,
+        `Close Channel #${chId} (${paidXlm} ${chAsset} paid, ${refundedXlm} ${chAsset} refunded)`,
         tx.hash,
         tx.sponsoredBy
       );
@@ -1127,7 +1279,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           : cur
       );
       await refreshBalance();
-      return { txHash: tx.hash, paidXlm, refundedXlm };
+      return { txHash: tx.hash, paidXlm, refundedXlm, asset: chAsset };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setLastError(msg);
@@ -1354,29 +1506,40 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           session.feePayer,
           gSigner
         );
-        recordTx("Bind Reflector SEP-40 Oracle (ML-DSA-65)", oTx.hash, oTx.sponsoredBy);
+        recordTx("Bind Reflector SEP-40 XLM Oracle (ML-DSA-65)", oTx.hash, oTx.sponsoredBy);
+      }
+      if (!usdcVaultOnChainState?.oracle) {
+        const oUsdcTx = await session.client.setOracle(
+          session.usdcSac,
+          {
+            oracle: REFLECTOR_TESTNET_ORACLE,
+            asset: { kind: "other", symbol: "USDC" },
+            tokenDecimals: 7,
+            oracleDecimals: 14,
+            maxAgeSecs: 3600n,
+          },
+          session.feePayer,
+          gSigner
+        );
+        recordTx("Bind Reflector SEP-40 USDC Oracle (ML-DSA-65)", oUsdcTx.hash, oUsdcTx.sponsoredBy);
       }
 
-      setBusyStep(`Updating Operator XLM & USD caps for "${p.name}"...`);
-      const limTx = await session.client.setOperatorLimit(
-        session.xlmSac,
-        {
-          maxPerTx: p.opMaxTx,
-          maxPerWindow: p.opMaxWin,
-          windowSecs: 3600n,
-        },
-        session.feePayer,
-        gSigner
-      );
-      recordTx(`Preset Operator Limit: ${p.name}`, limTx.hash, limTx.sponsoredBy);
-
+      setBusyStep(`Updating multi-asset XLM + USDC USD caps for "${p.name}"...`);
       const usdTx = await session.client.setOperatorUsdCap(
         session.xlmSac,
         p.opUsd7,
         session.feePayer,
         gSigner
       );
-      recordTx(`Preset Operator USD Cap ($${Number(p.opUsd7) / 1e7})`, usdTx.hash, usdTx.sponsoredBy);
+      recordTx(`Preset Operator XLM USD Cap ($${Number(p.opUsd7) / 1e7})`, usdTx.hash, usdTx.sponsoredBy);
+
+      const usdcUsdTx = await session.client.setOperatorUsdCap(
+        session.usdcSac,
+        p.opUsd7,
+        session.feePayer,
+        gSigner
+      );
+      recordTx(`Preset Operator USDC USD Cap ($${Number(p.opUsd7) / 1e7})`, usdcUsdTx.hash, usdcUsdTx.sponsoredBy);
 
       if (session.agentGranted) {
         const agUsdTx = await session.client.setAgentUsdCap(
@@ -1385,7 +1548,16 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           session.feePayer,
           gSigner
         );
-        recordTx(`Preset Agent USD Cap ($${Number(p.agUsd7) / 1e7})`, agUsdTx.hash, agUsdTx.sponsoredBy);
+        recordTx(`Preset XLM Agent USD Cap ($${Number(p.agUsd7) / 1e7})`, agUsdTx.hash, agUsdTx.sponsoredBy);
+      }
+      if (session.usdcAgentGranted) {
+        const usdcAgUsdTx = await session.client.setAgentUsdCap(
+          session.usdcAgent.rawPublicKey(),
+          p.agUsd7,
+          session.feePayer,
+          gSigner
+        );
+        recordTx(`Preset USDC Agent USD Cap ($${Number(p.agUsd7) / 1e7})`, usdcAgUsdTx.hash, usdcAgUsdTx.sponsoredBy);
       }
 
       await refreshBalance();
@@ -1513,6 +1685,9 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       value={{
         session,
         vaultOnChainState,
+        usdcVaultOnChainState,
+        selectedAsset,
+        setSelectedAsset,
         gaslessEnabled,
         setGaslessEnabled,
         busyStep,

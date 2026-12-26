@@ -17,6 +17,7 @@ import { useSandbox } from "../context/SandboxContext";
 import {
   OnChainVaultState,
   QuasarClient,
+  USDC_TESTNET_SAC,
   VaultEventSummary,
 } from "../../../../packages/sdk/src/index";
 
@@ -84,6 +85,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [inspectedState, setInspectedState] =
     useState<OnChainVaultState | null>(null);
+  const [inspectedUsdcStroops, setInspectedUsdcStroops] = useState<bigint>(0n);
   const [vaultEvents, setVaultEvents] = useState<VaultEventSummary[]>([]);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [copiedMcp, setCopiedMcp] = useState<boolean>(false);
@@ -105,11 +107,13 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
         session && session.accountContractId === clean
           ? session.agent.rawPublicKey()
           : undefined;
-      const [state, events] = await Promise.all([
+      const [state, usdcBal, events] = await Promise.all([
         client.inspectVaultState(token, agentBytes),
+        client.getBalance(USDC_TESTNET_SAC, clean),
         client.getRecentVaultEvents(6),
       ]);
       setInspectedState(state);
+      setInspectedUsdcStroops(usdcBal);
       setVaultEvents(events);
     } catch (err) {
       setInspectError(
@@ -293,10 +297,15 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
           {inspectedState && (
             <div className="kv-list" style={{ marginTop: 20 }}>
               <div className="kv">
-                <span className="kv-label">Live XLM Balance (SAC)</span>
-                <span className="badge green">
-                  {(Number(inspectedState.balanceStroops) / 1e7).toFixed(2)} XLM
-                </span>
+                <span className="kv-label">Live Multi-Asset Balances (SAC)</span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <span className="badge green">
+                    {(Number(inspectedUsdcStroops) / 1e7).toFixed(2)} USDC
+                  </span>
+                  <span className="badge green">
+                    {(Number(inspectedState.balanceStroops) / 1e7).toFixed(2)} XLM
+                  </span>
+                </div>
               </div>
 
               <div className="kv">

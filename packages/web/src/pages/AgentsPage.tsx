@@ -7,6 +7,10 @@ import {
 import {
   Activity,
   ArrowLeft,
+  Bot,
+  ClipboardCheck,
+  Code2,
+  Copy,
   ExternalLink,
   Layers,
   Loader2,
@@ -50,6 +54,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
 }) => {
   const {
     session,
+    selectedAsset,
     busyStep,
     busyAction,
     openLiveChannelOnChain,
@@ -61,6 +66,9 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   } = useSandbox();
   const [previewBusy, setPreviewBusy] = useState(false);
   const [attackResults, setAttackResults] = useState<AttackVectorResult[]>([]);
+  const [includeDemoAgentSecret, setIncludeDemoAgentSecret] = useState(false);
+  const [copiedMcp, setCopiedMcp] = useState(false);
+  const [copiedSeller, setCopiedSeller] = useState(false);
 
   const [demoAgent] = useState(() => Keypair.random());
   const defaultVaultTarget =
@@ -141,11 +149,16 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           replayStore: json.receipt.replayStore || "none",
           quantumPosture: posture,
           testnetLedger: json.data?.stellarTestnet?.sequence ?? null,
+          reflectorFx: json.data?.reflectorFx ?? null,
           requestHeader: authHeader,
           receiptHeader: receiptHdr,
         };
+        const fxRates = json.data?.reflectorFx?.rates;
+        const fxStr = fxRates
+          ? ` · FX XLM=$${fxRates.XLM?.usd ?? "?"} USDC=$${fxRates.USDC?.usd ?? "?"} BTC=$${fxRates.BTC?.usd ?? "?"}`
+          : "";
         lines.push(
-          `[${i + 1}] HTTP ${paid.status} OK (${json.receipt.verifyMs} ms) · Cumulative ${json.receipt.cumulativeXlm} XLM · Posture ${posture} · Entropy ${json.data.quantumEntropy256}`
+          `[${i + 1}] HTTP ${paid.status} OK (${json.receipt.verifyMs} ms) · Cumulative ${json.receipt.cumulativeXlm} · Posture ${posture}${fxStr}`
         );
       }
 
@@ -170,9 +183,9 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   }
 
   async function handleOpenChannel() {
-    const res = await openLiveChannelOnChain();
+    const res = await openLiveChannelOnChain(selectedAsset);
     setLog((prev) => [
-      `ON-CHAIN CHANNEL #${res.channelId} OPENED (5.0 XLM escrowed in QuasarChannel)\nTx: ${res.txHash}`,
+      `ON-CHAIN ${res.asset} CHANNEL #${res.channelId} OPENED (5.0 ${res.asset} escrowed in QuasarChannel)\nTx: ${res.txHash}`,
       ...prev,
     ]);
   }
@@ -204,7 +217,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   async function handleCloseChannel() {
     const res = await closeLiveChannelOnChain();
     setLog((prev) => [
-      `ON-CHAIN CHANNEL SETTLED & CLOSED:\n  Paid to API Provider: ${res.paidXlm} XLM · Refunded to Vault: ${res.refundedXlm} XLM\n  Tx: ${res.txHash}`,
+      `ON-CHAIN ${res.asset} CHANNEL SETTLED & CLOSED:\n  Paid to API Provider: ${res.paidXlm} ${res.asset} · Refunded to Vault: ${res.refundedXlm} ${res.asset}\n  Tx: ${res.txHash}`,
       ...prev,
     ]);
   }
@@ -354,9 +367,12 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
             </div>
 
             <p className="body-text" style={{ marginBottom: 14 }}>
-              Paid <code>/api/mpp</code> calls perform a live Stellar Testnet
-              telemetry fetch and Quantum-Risk Posture audit on any target{" "}
-              <code>C...</code>, <code>G...</code>, or <code>W...</code> address.
+              Paid <code>/api/mpp</code> calls return live{" "}
+              <strong>Reflector SEP-40 FX rates</strong> (<code>XLM/USD</code>,{" "}
+              <code>USDC/USD</code>, <code>BTC/USD</code>, <code>ETH/USD</code>)
+              plus real-time Stellar account risk &amp; Quantum-Risk Posture
+              intelligence for any <code>C...</code>, <code>G...</code>, or{" "}
+              <code>W...</code> address.
             </p>
 
             <div className="field">
@@ -403,12 +419,12 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
 
             <p className="mono" style={{ color: "var(--muted)" }}>
               {session && session.activeChannelId !== null
-                ? `Channel #${session.activeChannelId} · Streamed ${(
+                ? `Channel #${session.activeChannelId} (${session.activeChannelAsset}) · Streamed ${(
                     Number(session.channelCumulative) / 1e7
-                  ).toFixed(2)} / 5.00 XLM · Refundable ${(
+                  ).toFixed(2)} / 5.00 ${session.activeChannelAsset} · Refundable ${(
                     Number(50_000_000n - session.channelCumulative) / 1e7
-                  ).toFixed(2)} XLM`
-                : "No active open channel yet (escrow is 5.00 XLM when opened)."}
+                  ).toFixed(2)} ${session.activeChannelAsset}`
+                : `No active open channel yet (escrow is 5.00 ${selectedAsset} when opened).`}
             </p>
 
             <div className="cta-row" style={{ marginTop: 18 }}>
@@ -416,15 +432,15 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 className="btn-primary-pill"
                 disabled={
                   !session ||
-                  !session.agentGranted ||
+                  !(selectedAsset === "USDC" ? session.usdcAgentGranted : session.agentGranted) ||
                   session.activeChannelId !== null ||
                   Boolean(busyStep)
                 }
                 onClick={() => handleOpenChannel().catch(() => {})}
               >
                 {busyAction === "channel-open"
-                  ? "Opening 5 XLM Channel…"
-                  : "1. Open 5 XLM Channel On-Chain"}
+                  ? `Opening 5 ${selectedAsset} Channel…`
+                  : `1. Open 5 ${selectedAsset} Channel On-Chain`}
                 <span className="btn-plus-disc" aria-hidden="true">
                   {busyAction === "channel-open" ? (
                     <Loader2 size={14} className="spin" />
@@ -690,6 +706,10 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 <span className="step-num">3 · HTTP 200 RECEIPT & AUDIT</span>
                 <div className="codebox">
                   {`HTTP/1.1 200 OK\nPayment-Receipt: ${wireTrace.latestTrace.receiptHeader}\n\nReplay Store: ${wireTrace.latestTrace.replayStore || "cloudflare-kv"}\nPosture: ${wireTrace.latestTrace.quantumPosture}${
+                    wireTrace.latestTrace.reflectorFx?.rates
+                      ? `\nReflector SEP-40 FX:\n  XLM=$${wireTrace.latestTrace.reflectorFx.rates.XLM?.usd ?? "—"} · USDC=$${wireTrace.latestTrace.reflectorFx.rates.USDC?.usd ?? "—"} · BTC=$${wireTrace.latestTrace.reflectorFx.rates.BTC?.usd ?? "—"} · ETH=$${wireTrace.latestTrace.reflectorFx.rates.ETH?.usd ?? "—"}`
+                      : ""
+                  }${
                     wireTrace.latestTrace.testnetLedger
                       ? `\nTestnet Ledger: #${wireTrace.latestTrace.testnetLedger}`
                       : ""
@@ -703,14 +723,194 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
             </div>
           ) : (
             <p className="body-text">
-              Open a 5 XLM channel and click{" "}
+              Open a 5 {selectedAsset} channel and click{" "}
               <strong>2. Stream 5 On-Chain Verified Calls</strong> above (or{" "}
               <strong>Sandbox Wire Preview (No Escrow)</strong> for a quick
               preview) to inspect the real HTTP <code>402</code> challenge,{" "}
-              <code>Authorization: Payment</code> voucher, and{" "}
-              <code>Payment-Receipt</code> headers exchanged over the wire.
+              <code>Authorization: Payment</code> voucher, live Reflector SEP-40
+              FX rates, and <code>Payment-Receipt</code> headers exchanged over
+              the wire.
             </p>
           )}
+        </div>
+
+        {/* TWO-SIDED DEVELOPER ADOPTION: BUYER MCP CONFIG + SELLER 3-LINE MIDDLEWARE */}
+        <div className="grid-2" style={{ marginTop: 24 }}>
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Bot size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  Buyer Side · Claude / Cursor / Antigravity MCP
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => {
+                  const cfg = JSON.stringify(
+                    {
+                      mcpServers: {
+                        "quasar-treasury": {
+                          command: "npx",
+                          args: ["tsx", "packages/mcp/src/index.ts"],
+                          env: {
+                            QUASAR_ACCOUNT_ID:
+                              session?.accountContractId || defaultVaultTarget,
+                            QUASAR_CHANNEL_ID:
+                              session?.channelContractId ||
+                              deployment?.contracts.quasarChannel ||
+                              "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
+                            QUASAR_AGENT_SECRET:
+                              includeDemoAgentSecret && session
+                                ? (selectedAsset === "USDC"
+                                    ? session.usdcAgent
+                                    : session.agent
+                                  ).secret()
+                                : "S...SCOPED_AGENT_KEY_ONLY",
+                            QUASAR_SPONSOR_URL:
+                              "https://usequasar.pages.dev/api/sponsor",
+                            QUASAR_MPP_URL:
+                              "https://usequasar.pages.dev/api/mpp",
+                          },
+                        },
+                      },
+                    },
+                    null,
+                    2
+                  );
+                  navigator.clipboard?.writeText(cfg);
+                  setCopiedMcp(true);
+                  setTimeout(() => setCopiedMcp(false), 2000);
+                }}
+              >
+                {copiedMcp ? (
+                  <>
+                    <ClipboardCheck size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                    Copied MCP JSON
+                  </>
+                ) : (
+                  <>
+                    <Copy size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                    Copy MCP Config
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="body-text" style={{ marginBottom: 12 }}>
+              Pre-populated with your live Testnet <code>QuasarAccount</code>{" "}
+              contract ID so AI agents can pay <code>USDC</code> or{" "}
+              <code>XLM</code> invoices &amp; HTTP 402 feeds safely without ever
+              holding your ML-DSA-65 Guardian key.
+            </p>
+            {session && (
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: "0.8rem",
+                  color: "var(--muted)",
+                  marginBottom: 10,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeDemoAgentSecret}
+                  onChange={(e) => setIncludeDemoAgentSecret(e.target.checked)}
+                />
+                Include live Testnet demo {selectedAsset} agent secret (Testnet only)
+              </label>
+            )}
+            <div className="codebox" style={{ fontSize: "0.75rem" }}>
+              {JSON.stringify(
+                {
+                  mcpServers: {
+                    "quasar-treasury": {
+                      command: "npx",
+                      args: ["tsx", "packages/mcp/src/index.ts"],
+                      env: {
+                        QUASAR_ACCOUNT_ID:
+                          session?.accountContractId || defaultVaultTarget,
+                        QUASAR_CHANNEL_ID:
+                          session?.channelContractId ||
+                          deployment?.contracts.quasarChannel ||
+                          "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
+                        QUASAR_AGENT_SECRET:
+                          includeDemoAgentSecret && session
+                            ? (selectedAsset === "USDC"
+                                ? session.usdcAgent
+                                : session.agent
+                              ).secret()
+                            : "S...SCOPED_AGENT_KEY_ONLY",
+                      },
+                    },
+                  },
+                },
+                null,
+                2
+              )}
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Code2 size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  Seller Side · Monetize Any API in 3 Lines
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => {
+                  const snippet = `import { withQuasarMpp } from "@quasar/sdk";\n\nexport const GET = withQuasarMpp(\n  { channelContract: "${
+                    session?.channelContractId ||
+                    deployment?.contracts.quasarChannel ||
+                    "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM"
+                  }", asset: "${selectedAsset}", rateStroops: "1000000" },\n  async (req, receipt) => Response.json({ fx: "live", paid: receipt.cumulativeStroops.toString() })\n);`;
+                  navigator.clipboard?.writeText(snippet);
+                  setCopiedSeller(true);
+                  setTimeout(() => setCopiedSeller(false), 2000);
+                }}
+              >
+                {copiedSeller ? (
+                  <>
+                    <ClipboardCheck size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                    Copied Snippet
+                  </>
+                ) : (
+                  <>
+                    <Copy size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                    Copy 3-Line Middleware
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="body-text" style={{ marginBottom: 12 }}>
+              Shipped in <code>packages/sdk/src/mpp.ts</code> for Cloudflare
+              Workers, Next.js Route Handlers, Deno, Bun, and Node 22+. Enforces
+              HTTP 402 challenges, Soroban RPC escrow checks, contract
+              allowlists, and Cloudflare KV replay protection automatically.
+            </p>
+            <div className="codebox" style={{ fontSize: "0.75rem" }}>{`import { withQuasarMpp } from "@quasar/sdk";
+
+export const GET = withQuasarMpp(
+  {
+    channelContract: "${
+      session?.channelContractId ||
+      deployment?.contracts.quasarChannel ||
+      "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM"
+    }",
+    asset: "${selectedAsset}",
+    rateStroops: "1000000", // 0.10 ${selectedAsset} / call
+  },
+  async (req, receipt) =>
+    Response.json({ paid: receipt.cumulativeStroops.toString() })
+);`}</div>
+          </div>
         </div>
       </div>
     </main>

@@ -26,7 +26,7 @@ import {
   Operation,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
-import { signChannelCommitment } from "../packages/sdk/src/index.js";
+import { signChannelCommitment, withQuasarMpp } from "../packages/sdk/src/index.js";
 // @ts-expect-error plain JS Cloudflare Worker module
 import { handleMppRequest, handleSponsorRequest } from "../packages/web/public/_worker.js";
 
@@ -72,10 +72,17 @@ async function main() {
     "      Quantum Posture:",
     body200.data?.quantumAudit?.posture,
     "| Testnet Ledger:",
-    body200.data?.stellarTestnet?.sequence
+    body200.data?.stellarTestnet?.sequence,
+    "| Reflector FX:",
+    body200.data?.reflectorFx?.rates
+      ? `XLM=$${body200.data.reflectorFx.rates.XLM?.usd} USDC=$${body200.data.reflectorFx.rates.USDC?.usd} BTC=$${body200.data.reflectorFx.rates.BTC?.usd}`
+      : "offline"
   );
   if (r200.status !== 200 || !body200.receipt?.verified) {
     throw new Error(`Expected verified HTTP 200, got ${JSON.stringify(body200)}`);
+  }
+  if (!isOffline && !body200.data?.reflectorFx?.rates?.XLM?.usd) {
+    throw new Error(`Expected live Reflector SEP-40 FX rates in /api/mpp response, got ${JSON.stringify(body200.data)}`);
   }
 
   // 3. Security Regressions: allowlist + mode downgrade enforcement
@@ -138,9 +145,33 @@ async function main() {
     if (!kvBody?.receipt?.kvBound) {
       throw new Error(`Expected receipt.kvBound=true with MPP_KV binding, got ${JSON.stringify(kvBody?.receipt)}`);
     }
+
+    // Verify 3-line seller middleware `withQuasarMpp()` from @quasar/sdk
+    const sellerHandler = withQuasarMpp(
+      { channelContract: ch, asset: "USDC", rateStroops: "1000000", mode: "sandbox", kv: mockKv },
+      async (_req, receipt) =>
+        Response.json({ paid: receipt.cumulativeStroops.toString(), asset: receipt.asset })
+    );
+    const s402 = await sellerHandler(new Request(`${baseUrl}/api/paid-feed`));
+    if (s402.status !== 402 || !s402.headers.get("WWW-Authenticate")?.includes('currency="USDC"')) {
+      throw new Error(`withQuasarMpp expected 402 USDC challenge, got ${s402.status}`);
+    }
+    const s200 = await sellerHandler(
+      new Request(`${baseUrl}/api/paid-feed`, { headers: { Authorization: authSandbox } })
+    );
+    const sBody = (await s200.json()) as { paid?: string; asset?: string };
+    if (s200.status !== 200 || sBody.paid !== "1000000" || sBody.asset !== "USDC" || !s200.headers.get("Payment-Receipt")) {
+      throw new Error(`withQuasarMpp expected verified 200 + Payment-Receipt, got ${s200.status} ${JSON.stringify(sBody)}`);
+    }
+    const sBadCh = await sellerHandler(
+      new Request(`${baseUrl}/api/paid-feed`, { headers: { Authorization: authBadHeaderCh } })
+    );
+    if (sBadCh.status !== 403) {
+      throw new Error(`withQuasarMpp expected 403 on unallowlisted contract, got ${sBadCh.status}`);
+    }
   }
   console.log(
-    `[3/${totalSteps}] Security regressions passed (query allowlist 403, header allowlist 403, mode downgrade 402${isLive ? "" : ", sandbox kill-flag 403, MPP_KV binding OK"})`
+    `[3/${totalSteps}] Security regressions passed (query allowlist 403, header allowlist 403, mode downgrade 402${isLive ? "" : ", sandbox kill-flag 403, MPP_KV binding OK, withQuasarMpp SDK OK"})`
   );
 
   // 4. On-Chain Soroban RPC Escrow Verification (`mode=onchain`)

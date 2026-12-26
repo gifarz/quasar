@@ -22,6 +22,9 @@ const AgentsPage = lazy(() =>
 const ProofsPage = lazy(() =>
   import("./pages/ProofsPage").then((m) => ({ default: m.ProofsPage }))
 );
+const PayInvoicePage = lazy(() =>
+  import("./pages/PayInvoicePage").then((m) => ({ default: m.PayInvoicePage }))
+);
 
 const VALID_ROUTES: RoutePath[] = [
   "/",
@@ -29,9 +32,13 @@ const VALID_ROUTES: RoutePath[] = [
   "/routing",
   "/agents",
   "/proofs",
+  "/pay",
 ];
 
 function parseRoute(pathname: string, search = ""): RoutePath {
+  if (pathname === "/pay") {
+    return "/pay";
+  }
   if (new URLSearchParams(search).has("vault")) {
     return "/proofs";
   }
@@ -74,8 +81,15 @@ export default function App() {
   }, []);
 
   const navigate = (next: RoutePath, anchorId?: string) => {
-    if (next !== route || window.location.search) {
-      window.history.pushState({}, "", next);
+    const keepQuery =
+      (next === "/pay" && window.location.pathname === "/pay") ||
+      (next === "/proofs" && new URLSearchParams(window.location.search).has("vault"));
+    if (next !== route || (window.location.search && !keepQuery)) {
+      window.history.pushState(
+        {},
+        "",
+        keepQuery ? `${next}${window.location.search}` : next
+      );
       setRoute(next);
     }
     if (anchorId) {
@@ -166,6 +180,9 @@ export default function App() {
                 deployment={deployment}
                 ledger={ledger}
               />
+            )}
+            {route === "/pay" && (
+              <PayInvoicePage onNavigate={navigate} deployment={deployment} />
             )}
           </Suspense>
         )}

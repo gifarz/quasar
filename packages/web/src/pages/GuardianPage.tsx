@@ -41,6 +41,8 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
   const {
     session,
     vaultOnChainState,
+    usdcVaultOnChainState,
+    selectedAsset,
     busyStep,
     busyAction,
     registerPasskeyOnChain,
@@ -52,6 +54,12 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     freezeVaultOnChain,
     unfreezeVaultOnChain,
   } = useSandbox();
+
+  const activeState =
+    selectedAsset === "USDC" && usdcVaultOnChainState
+      ? usdcVaultOnChainState
+      : vaultOnChainState;
+  const payAmtLabel = selectedAsset === "USDC" ? "0.50 USDC" : "0.25 XLM";
 
   const [liveTxHash, setLiveTxHash] = useState<string | null>(null);
   const [liveTxLabel, setLiveTxLabel] = useState<string>("");
@@ -115,19 +123,19 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     setPqSig({ ...pqSig, signature: corrupted, valid });
   }
 
-  const opSpent = vaultOnChainState
-    ? Number(vaultOnChainState.operatorWindow.spent) / 1e7
+  const opSpent = activeState
+    ? Number(activeState.operatorWindow.spent) / 1e7
     : 0;
-  const opCap = vaultOnChainState?.operatorLimit
-    ? Number(vaultOnChainState.operatorLimit.maxPerWindow) / 1e7
+  const opCap = activeState?.operatorLimit
+    ? Number(activeState.operatorLimit.maxPerWindow) / 1e7
     : 15;
   const opPct = opCap > 0 ? Math.min(100, (opSpent / opCap) * 100) : 0;
 
-  const agSpent = vaultOnChainState?.agentSession
-    ? Number(vaultOnChainState.agentSession.window.spent) / 1e7
+  const agSpent = activeState?.agentSession
+    ? Number(activeState.agentSession.window.spent) / 1e7
     : 0;
-  const agCap = vaultOnChainState?.agentSession
-    ? Number(vaultOnChainState.agentSession.limit.maxPerWindow) / 1e7
+  const agCap = activeState?.agentSession
+    ? Number(activeState.agentSession.limit.maxPerWindow) / 1e7
     : 20;
   const agPct = agCap > 0 ? Math.min(100, (agSpent / agCap) * 100) : 0;
 
@@ -154,17 +162,17 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
         <LiveVaultBar deployment={deployment} />
 
         {/* VISUAL 3-TIER LIVE ON-CHAIN AUTHORITY & ROLLING WINDOW METER */}
-        {session && vaultOnChainState && (
+        {session && activeState && (
           <div className="panel" style={{ marginBottom: 24 }}>
             <div className="panel-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Shield size={18} color="#ffffff" />
                 <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Live On-Chain 3-Tier Authority & Rolling Window Telemetry
+                  Live On-Chain 3-Tier Authority ({selectedAsset} SAC)
                 </h2>
               </div>
-              <span className={`badge ${vaultOnChainState.isFrozen ? "red" : "green"}`}>
-                {vaultOnChainState.isFrozen
+              <span className={`badge ${activeState.isFrozen ? "red" : "green"}`}>
+                {activeState.isFrozen
                   ? "FROZEN · CIRCUIT BREAKER ACTIVE"
                   : "ACTIVE · SOROBAN PERSISTENT STORAGE"}
               </span>
@@ -175,16 +183,16 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 <span className="step-num">TIER 1 · GUARDIAN</span>
                 <h3 className="card-title">ML-DSA-65 Lattice Root</h3>
                 <p className="mono" style={{ color: "var(--muted)", marginTop: 6 }}>
-                  Key Size: {vaultOnChainState.guardianBytes} bytes
+                  Key Size: {activeState.guardianBytes} bytes
                   <br />
-                  SHA-256: {vaultOnChainState.guardianSha256Hex.slice(0, 16)}...
+                  SHA-256: {activeState.guardianSha256Hex.slice(0, 16)}...
                   <br />
-                  Oracle: {vaultOnChainState.oracle ? "Reflector SEP-40 LIVE" : "Optional (apply preset)"}
+                  Oracle: {activeState.oracle ? `Reflector SEP-40 (${selectedAsset}) LIVE` : "Optional (apply preset)"}
                 </p>
               </div>
 
               <div className="card" style={{ padding: 18 }}>
-                <span className="step-num">TIER 2 · OPERATOR</span>
+                <span className="step-num">TIER 2 · OPERATOR ({selectedAsset})</span>
                 <h3 className="card-title">
                   Passkey / P27 Rolling Cap
                 </h3>
@@ -195,26 +203,26 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   />
                 </div>
                 <p className="mono" style={{ color: "var(--muted)" }}>
-                  {opSpent.toFixed(2)} / {opCap.toFixed(2)} XLM used (
-                  {vaultOnChainState.operatorLimit
+                  {opSpent.toFixed(2)} / {opCap.toFixed(2)} {selectedAsset} used (
+                  {activeState.operatorLimit
                     ? `${(
-                        Number(vaultOnChainState.operatorLimit.maxPerTx) / 1e7
-                      ).toFixed(1)} XLM/tx`
+                        Number(activeState.operatorLimit.maxPerTx) / 1e7
+                      ).toFixed(1)} ${selectedAsset}/tx`
                     : "unconfigured"}
                   )
-                  {vaultOnChainState.operatorUsdCap !== null && (
+                  {activeState.operatorUsdCap !== null && (
                     <>
                       <br />
                       USD Guard: $
-                      {(Number(vaultOnChainState.operatorUsdWindow.spent) / 1e7).toFixed(3)}{" "}
-                      / ${(Number(vaultOnChainState.operatorUsdCap) / 1e7).toFixed(2)}
+                      {(Number(activeState.operatorUsdWindow.spent) / 1e7).toFixed(3)}{" "}
+                      / ${(Number(activeState.operatorUsdCap) / 1e7).toFixed(2)}
                     </>
                   )}
                 </p>
               </div>
 
               <div className="card" style={{ padding: 18 }}>
-                <span className="step-num">TIER 3 · AI AGENT</span>
+                <span className="step-num">TIER 3 · AI AGENT ({selectedAsset})</span>
                 <h3 className="card-title">Scoped Firewall Window</h3>
                 <div className="progress-track" style={{ margin: "10px 0 8px" }}>
                   <div
@@ -223,18 +231,18 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   />
                 </div>
                 <p className="mono" style={{ color: "var(--muted)" }}>
-                  {vaultOnChainState.agentSession
-                    ? `${agSpent.toFixed(2)} / ${agCap.toFixed(2)} XLM · ${vaultOnChainState.agentSession.recipients.length} allowlisted`
+                  {activeState.agentSession
+                    ? `${agSpent.toFixed(2)} / ${agCap.toFixed(2)} ${selectedAsset} · ${activeState.agentSession.recipients.length} allowlisted`
                     : "REVOKED BY KILL SWITCH"}
-                  {vaultOnChainState.agentUsdCap !== undefined &&
-                    vaultOnChainState.agentUsdCap !== null && (
+                  {activeState.agentUsdCap !== undefined &&
+                    activeState.agentUsdCap !== null && (
                       <>
                         <br />
                         USD Guard: $
                         {(
-                          Number(vaultOnChainState.agentUsdWindow?.spent ?? 0n) / 1e7
+                          Number(activeState.agentUsdWindow?.spent ?? 0n) / 1e7
                         ).toFixed(3)}{" "}
-                        / ${(Number(vaultOnChainState.agentUsdCap) / 1e7).toFixed(2)}
+                        / ${(Number(activeState.agentUsdCap) / 1e7).toFixed(2)}
                       </>
                     )}
                 </p>
@@ -456,9 +464,9 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 className="btn-glass-pill"
                 disabled={!session?.passkey || Boolean(busyStep)}
                 onClick={() =>
-                  payWithPasskeyOnChain()
+                  payWithPasskeyOnChain(selectedAsset)
                     .then((h) => {
-                      setLiveTxLabel("Paid 0.25 XLM via WebAuthn Passkey");
+                      setLiveTxLabel(`Paid ${payAmtLabel} via WebAuthn Passkey`);
                       setLiveTxHash(h);
                     })
                     .catch(() => {})
@@ -468,8 +476,8 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   <Loader2 size={14} className="spin" />
                 )}
                 {busyAction === "passkey-pay"
-                  ? "Signing 0.25 XLM…"
-                  : "Pay 0.25 XLM With Passkey"}
+                  ? `Signing ${payAmtLabel}…`
+                  : `Pay ${payAmtLabel} With Passkey`}
               </button>
 
               <button
@@ -591,9 +599,9 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 className="btn-glass-pill"
                 disabled={!session?.delegate || Boolean(busyStep)}
                 onClick={() =>
-                  payWithDelegateOnChain()
+                  payWithDelegateOnChain(selectedAsset)
                     .then((h) => {
-                      setLiveTxLabel("Paid 0.25 XLM via Protocol 27 AddressWithDelegates");
+                      setLiveTxLabel(`Paid ${payAmtLabel} via Protocol 27 AddressWithDelegates`);
                       setLiveTxHash(h);
                     })
                     .catch(() => {})
@@ -604,7 +612,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 )}
                 {busyAction === "delegate-pay"
                   ? "Signing P27 Transfer…"
-                  : "Pay 0.25 XLM With P27 Delegate"}
+                  : `Pay ${payAmtLabel} With P27 Delegate`}
               </button>
             </div>
 

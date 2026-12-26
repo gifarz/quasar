@@ -3,7 +3,13 @@ import { Menu, X } from "lucide-react";
 import { QuasarLogo } from "./QuasarLogo";
 import { StellarLogo } from "./StellarLogo";
 
-export type RoutePath = "/" | "/guardian" | "/routing" | "/agents" | "/proofs";
+export type RoutePath =
+  | "/"
+  | "/guardian"
+  | "/routing"
+  | "/agents"
+  | "/proofs"
+  | "/pay";
 
 interface NavbarProps {
   currentRoute: RoutePath;

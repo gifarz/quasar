@@ -61,9 +61,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </h1>
             <p className="lead">
               Quasar works like a corporate bank account with built in spending
-              cards on Stellar. Protect company funds with future proof
-              signatures, set strict budgets for staff or AI agents, and pay
-              APIs in milliseconds.
+              cards on Stellar. Hold real Circle USDC and XLM behind a post
+              quantum ML-DSA-65 Guardian, enforce live Reflector USD budgets for
+              staff or AI agents, and settle APIs in milliseconds.
             </p>
 
             <div className="cta-row">
@@ -86,8 +86,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="proof-strip">
               <div className="proof-stat">
-                <strong>ML-DSA-65</strong>
-                <span>CAP-0087 + RP Passkeys + P27</span>
+                <strong>USDC + XLM</strong>
+                <span>Circle SAC + Reflector USD</span>
               </div>
               <div className="proof-stat">
                 <strong>65 / 65</strong>
@@ -98,8 +98,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>Verified on Testnet</span>
               </div>
               <div className="proof-stat">
-                <strong>SEP-40 + 402</strong>
-                <span>Reflector USD &amp; KV MPP</span>
+                <strong>HTTP 402</strong>
+                <span>Live FX feed &amp; KV escrow</span>
               </div>
               <div className="proof-stat">
                 <strong>{ledger ? `#${ledger.toLocaleString()}` : "Bell P30"}</strong>
@@ -161,6 +161,62 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 calls in one transaction with automatic refunds.
               </p>
             </article>
+          </div>
+
+          {/* CONCRETE BUYER ROI COMPARISON */}
+          <div className="panel" style={{ marginTop: 32 }}>
+            <div className="panel-header">
+              <h3 className="card-title" style={{ marginBottom: 0 }}>
+                Why a Stellar Team Switches Tomorrow
+              </h3>
+              <span className="badge green">Measurable Operational ROI</span>
+            </div>
+            <div className="kv-list">
+              <div className="kv" style={{ gap: 16 }}>
+                <span className="kv-label" style={{ minWidth: 210 }}>
+                  1,000 paid AI API calls
+                </span>
+                <span style={{ color: "var(--subtle)", flex: 1 }}>
+                  Raw Stellar / naive x402: 1,000 on-chain txs &amp; ~5,000s cumulative finality
+                </span>
+                <span className="badge green">
+                  Quasar: 2 txs (open + close) &amp; &lt;15 ms / call
+                </span>
+              </div>
+              <div className="kv" style={{ gap: 16 }}>
+                <span className="kv-label" style={{ minWidth: 210 }}>
+                  10,000 customer invoices
+                </span>
+                <span style={{ color: "var(--subtle)", flex: 1 }}>
+                  Standard setup: 10,000 contract deploys or fragile off-chain memos
+                </span>
+                <span className="badge green">
+                  Quasar: 1 contract + shareable W… QR + CSV/JSON
+                </span>
+              </div>
+              <div className="kv" style={{ gap: 16 }}>
+                <span className="kv-label" style={{ minWidth: 210 }}>
+                  Multi-asset USD budgets
+                </span>
+                <span style={{ color: "var(--subtle)", flex: 1 }}>
+                  Single-asset scripts: volatile XLM-only limits &amp; manual FX tracking
+                </span>
+                <span className="badge green">
+                  Quasar: Circle USDC + XLM unified via Reflector SEP-40
+                </span>
+              </div>
+              <div className="kv" style={{ gap: 16 }}>
+                <span className="kv-label" style={{ minWidth: 210 }}>
+                  Compromised agent key
+                </span>
+                <span style={{ color: "var(--subtle)", flex: 1 }}>
+                  Raw G… key: instant 100% treasury drain
+                </span>
+                <span className="badge green">
+                  Quasar: Hard USD cap + 1-tap freeze() + ML-DSA-65 unfreeze()
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </section>

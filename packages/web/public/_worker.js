@@ -26,6 +26,11 @@
 const DOMAIN = new TextEncoder().encode("quasar-channel-v2");
 const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const SOROBAN_RPC_URL = "https://soroban-testnet.stellar.org";
+const HORIZON_TESTNET_URL = "https://horizon-testnet.stellar.org";
+const REFLECTOR_ORACLE_CONTRACT =
+  "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+const USDC_TESTNET_ISSUER =
+  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const DEFAULT_CHANNEL_CONTRACT =
   "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
@@ -57,10 +62,11 @@ const CORS_HEADERS = {
     "WWW-Authenticate, Payment-Receipt, X-Quasar-Sponsor",
 };
 
-// Edge-local caches (per-isolate; NOT globally durable across cold starts or isolates)
+// Edge-local caches (per-isolate; KV `MPP_KV` provides cross-isolate replay persistence)
 const channelEntryCache = new Map();
 const highestCumulativeSeen = new Map();
 let cachedLedgerTelemetry = { expires: 0, data: null };
+let cachedReflectorFx = { expires: 0, data: null };
 let cachedRelayer = null;
 
 function bytesToBase64(bytes) {
@@ -429,6 +435,135 @@ async function fetchOnChainChannel(channelContract, channelIdBig) {
   return channel;
 }
 
+function buildReflectorLastPriceTxBase64(oracleContract, symbol) {
+  const oracleId32 = decodeContractStrkey(oracleContract);
+  const symBytes = new TextEncoder().encode(symbol);
+  const symPadded = (symBytes.length + 3) & ~3;
+  const totalLen = 168 + symPadded + 12;
+  const buf = new Uint8Array(totalLen);
+  const v = new DataView(buf.buffer);
+  let o = 0;
+
+  v.setUint32(o, 2, false); o += 4; // ENVELOPE_TYPE_TX
+  v.setUint32(o, 0, false); o += 4; // KEY_TYPE_ED25519
+  o += 32; // dummy GAAA...WHF 32 zero bytes
+  v.setUint32(o, 100, false); o += 4; // fee
+  v.setBigInt64(o, 1n, false); o += 8; // seqNum
+  v.setUint32(o, 0, false); o += 4; // PRECOND_NONE
+  v.setUint32(o, 0, false); o += 4; // MEMO_NONE
+  v.setUint32(o, 1, false); o += 4; // operations.len = 1
+  v.setUint32(o, 0, false); o += 4; // op.sourceAccount = None
+  v.setUint32(o, 24, false); o += 4; // INVOKE_HOST_FUNCTION
+  v.setUint32(o, 0, false); o += 4; // HOST_FUNCTION_TYPE_INVOKE_CONTRACT
+  v.setUint32(o, 1, false); o += 4; // SC_ADDRESS_TYPE_CONTRACT
+  buf.set(oracleId32, o); o += 32;
+  v.setUint32(o, 9, false); o += 4; // "lastprice".length
+  buf.set(new TextEncoder().encode("lastprice"), o); o += 12;
+  v.setUint32(o, 1, false); o += 4; // args.len = 1
+  v.setUint32(o, 16, false); o += 4; // SCV_VEC
+  v.setUint32(o, 1, false); o += 4; // present
+  v.setUint32(o, 2, false); o += 4; // vec.len = 2
+  v.setUint32(o, 15, false); o += 4; // SCV_SYMBOL
+  v.setUint32(o, 5, false); o += 4; // "Other".length
+  buf.set(new TextEncoder().encode("Other"), o); o += 8;
+  v.setUint32(o, 15, false); o += 4; // SCV_SYMBOL
+  v.setUint32(o, symBytes.length, false); o += 4;
+  buf.set(symBytes, o); o += symPadded;
+  v.setUint32(o, 0, false); o += 4; // auth.len = 0
+  v.setUint32(o, 0, false); o += 4; // tx.ext = 0
+  v.setUint32(o, 0, false); // signatures.len = 0
+  return bytesToBase64(buf);
+}
+
+async function fetchReflectorFx() {
+  const nowMs = Date.now();
+  if (cachedReflectorFx.data && cachedReflectorFx.expires > nowMs) {
+    return cachedReflectorFx.data;
+  }
+  const symbols = ["XLM", "USDC", "BTC", "ETH"];
+  try {
+    const entries = await Promise.all(
+      symbols.map(async (sym) => {
+        const txB64 = buildReflectorLastPriceTxBase64(REFLECTOR_ORACLE_CONTRACT, sym);
+        const res = await fetch(SOROBAN_RPC_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 10,
+            method: "simulateTransaction",
+            params: { transaction: txB64 },
+          }),
+        });
+        const j = await res.json();
+        const xdrB64 = j?.result?.results?.[0]?.xdr;
+        if (!xdrB64) return [sym, null];
+        const raw = base64ToBytes(xdrB64);
+        const decoded = readScVal(
+          raw,
+          new DataView(raw.buffer, raw.byteOffset, raw.byteLength),
+          { o: 0 }
+        );
+        if (!decoded || typeof decoded !== "object" || !("price" in decoded)) {
+          return [sym, null];
+        }
+        const usd = Number(decoded.price) / 1e14;
+        return [
+          sym,
+          {
+            usd: Number(usd.toFixed(usd >= 100 ? 2 : 4)),
+            timestamp: Number(decoded.timestamp),
+          },
+        ];
+      })
+    );
+    const rates = {};
+    for (const [sym, val] of entries) {
+      if (val) rates[sym] = val;
+    }
+    if (Object.keys(rates).length > 0) {
+      const fx = {
+        oracle: REFLECTOR_ORACLE_CONTRACT,
+        standard: "SEP-40",
+        decimals: 14,
+        rates,
+      };
+      cachedReflectorFx = { expires: nowMs + 15_000, data: fx };
+      return fx;
+    }
+  } catch {
+    // Offline or RPC unavailable
+  }
+  return null;
+}
+
+async function fetchAccountRisk(cleanTarget) {
+  if (!cleanTarget || !cleanTarget.startsWith("G") || cleanTarget.length !== 56) {
+    return null;
+  }
+  try {
+    const res = await fetch(`${HORIZON_TESTNET_URL}/accounts/${encodeURIComponent(cleanTarget)}`);
+    if (!res.ok) return { existsOnTestnet: false };
+    const acct = await res.json();
+    const xlmBal =
+      (acct.balances || []).find((b) => b.asset_type === "native")?.balance ?? "0";
+    const usdcBal =
+      (acct.balances || []).find(
+        (b) => b.asset_code === "USDC" && b.asset_issuer === USDC_TESTNET_ISSUER
+      )?.balance ?? "0";
+    return {
+      existsOnTestnet: true,
+      xlmBalance: Number(xlmBal).toFixed(2),
+      usdcBalance: Number(usdcBal).toFixed(2),
+      signerCount: Array.isArray(acct.signers) ? acct.signers.length : 1,
+      subentryCount: Number(acct.subentry_count ?? 0),
+      riskLevel: "HIGH_QUANTUM_EXPOSURE",
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchStellarTelemetry(targetAddress) {
   const nowMs = Date.now();
   let ledgerInfo = cachedLedgerTelemetry.data;
@@ -458,6 +593,11 @@ async function fetchStellarTelemetry(targetAddress) {
   }
 
   const cleanTarget = String(targetAddress || "").trim().toUpperCase();
+  const [reflectorFx, accountRisk] = await Promise.all([
+    fetchReflectorFx(),
+    fetchAccountRisk(cleanTarget),
+  ]);
+
   let quantumAudit = {
     target: cleanTarget || "default-treasury-scan",
     posture: "POST_QUANTUM_READY",
@@ -484,7 +624,7 @@ async function fetchStellarTelemetry(targetAddress) {
     };
   }
 
-  return { ledgerInfo, quantumAudit };
+  return { ledgerInfo, quantumAudit, reflectorFx, accountRisk };
 }
 
 export async function handleMppRequest(request, env) {
@@ -773,8 +913,6 @@ export async function handleMppRequest(request, env) {
     const telemetry = await fetchStellarTelemetry(targetAddr);
     const verifyMs = +(performance.now() - t0).toFixed(2);
     const callIndex = Number(cumulative / BigInt(rateStroops));
-    const entropy = crypto.getRandomValues(new Uint8Array(16));
-    const entropyHex = bytesToHex(entropy);
 
     const receiptHeader = `verified="true", method="stellar-channel-v2", escrow="${escrowProof.mode}", replayStore="${escrowProof.replayStore}", channelId="${channelId}", cumulative="${cumulative}", verifyMs="${verifyMs}"`;
 
@@ -794,9 +932,10 @@ export async function handleMppRequest(request, env) {
             ...escrowProof,
           },
           data: {
-            service: "Quasar Quantum Risk & Stellar Protocol 30 Intelligence",
+            service: "Quasar Reflector SEP-40 FX & Stellar Account Risk Feed",
             nistLevel: "FIPS-204-ML-DSA-65",
-            quantumEntropy256: entropyHex,
+            reflectorFx: telemetry.reflectorFx,
+            accountRisk: telemetry.accountRisk,
             stellarTestnet: telemetry.ledgerInfo,
             quantumAudit: telemetry.quantumAudit,
             timestamp: new Date().toISOString(),

@@ -33,10 +33,38 @@
 
 | Criterion | Weight | Verifiable Proof You Can Confirm in <60 Seconds |
 |---|---:|---|
-| **Working Product** | 30% | Live Cloudflare Pages app ([usequasar.pages.dev](https://usequasar.pages.dev)) deploys a personal `QuasarAccount` (`C...`) in ~35s gaslessly; read-only `npm run verify:proofs` confirms all **3 v3 contracts**, exact WASM hashes, live Reflector SEP-40 state, `W...` invoice #42, and **17 live Testnet transactions**; 5-step Judge Tour requires genuine `mode=onchain` RPC escrow verification. |
-| **Innovation** | 25% | **CAP-0087 ML-DSA-65** post-quantum root + **RP-ID/origin-bound WebAuthn `secp256r1`** Passkeys + **Protocol 27 `delegate_auth`** (Varial/Freighter) + **live Reflector SEP-40 USD caps** evaluated inside `__check_auth` + **CAP-0084 `W...`** on-chain de-muxing + **Emergency `freeze()` / Guardian `unfreeze()`** + **Cloudflare KV-backed HTTP 402 MPP** + **Fee-Bump relayer** + repo-local **MCP server**. |
-| **Market Fit** | 25% | Built for Stellar startups, DAOs, and AI-agent platforms replacing all-or-nothing `G...` keys: 3 one-click institutional policy presets (`Startup AI Eng`, `B2B W… Clearinghouse`, `DAO Quantum Cold-Hot`), CSV/JSON CFO invoice ledger export, and 1-click 3-vector prompt-injection attack testbench. |
+| **Working Product** | 30% | Live Cloudflare Pages app ([usequasar.pages.dev](https://usequasar.pages.dev)) deploys a personal **50 XLM + 25 real Circle Testnet USDC** `QuasarAccount` (`C...`) gaslessly; shareable `/pay` B2B `W...` QR checkout works with zero Quasar account; read-only `npm run verify:proofs` confirms all **3 v3 contracts**, exact WASM hashes, live Reflector SEP-40 state, `W...` invoice #42, and **17 live Testnet transactions**; 5-step Judge Tour enforces genuine `mode=onchain` RPC escrow verification. |
+| **Innovation** | 25% | **CAP-0087 ML-DSA-65** post-quantum root + **RP-ID/origin-bound WebAuthn `secp256r1`** Passkeys + **Protocol 27 `delegate_auth`** (Varial/Freighter) + **unified XLM + Circle USDC live Reflector SEP-40 USD caps** evaluated inside `__check_auth` + **CAP-0084 `W...`** de-muxing + **Emergency `freeze()` / Guardian `unfreeze()`** + **Cloudflare KV-backed HTTP 402 MPP** (live Reflector FX feed + 3-line `withQuasarMpp` seller SDK) + **Fee-Bump relayer** + repo-local **MCP server**. |
+| **Market Fit** | 25% | Built for Stellar startups, DAOs, and AI-agent platforms to adopt next week: real **Circle Testnet USDC + XLM** multi-asset budgets, shareable B2B `W...` QR checkout (`/pay`), read-only CFO/Auditor deep links (`/proofs?vault=C...`), 3 one-click institutional policy presets, CSV/JSON invoice export, 1-click Claude/Cursor MCP config, 3-line API monetization SDK (`withQuasarMpp`), and a 3-vector prompt-injection attack suite. |
 | **Code Quality** | 20% | **65 / 65** Rust unit, adversarial attack, and `proptest` fuzz tests (`46` in `quasar-account` + `19` in `quasar-channel`), strict split CI (`ci.yml` + scheduled `testnet-verify.yml`), Cloudflare KV (`MPP_KV`) durable replay protection, fail-closed oracle & WebAuthn JSON duplicate-key hardening, Apache-2.0 `LICENSE`, and honest threat-model disclosures. |
+
+---
+
+## Why a Stellar Team Switches Tomorrow
+
+| Workload / Failure Mode | Raw Stellar `G...` / Naive x402 | Quasar (Protocol 30 + Circle USDC + SEP-40) |
+|---|---|---|
+| **1,000 paid AI API calls** | 1,000 on-chain txs & ~5,000s cumulative finality | **2 txs (`open` + `close`) & `<15 ms` / call** on `QuasarChannel` + Cloudflare KV |
+| **10,000 customer invoice addresses** | 10,000 contract deploys or fragile off-chain memos | **1 contract + zero-deploy CAP-0084 `W...` QR checkout (`/pay`) + CSV/JSON export** |
+| **Multi-asset corporate budgeting** | Volatile XLM-only scripts & manual FX tracking | **Real Circle USDC (`CBIELTK6...DAMA`) + XLM** unified under live Reflector SEP-40 USD caps |
+| **Compromised agent or server key** | Instant 100% treasury drain | **On-chain `__check_auth` USD cap + 1-tap `freeze()` + ML-DSA-65-only `unfreeze()`** |
+
+---
+
+## Two-Sided HTTP 402 Marketplace (3-Line Seller SDK + Bounded AI Buyer)
+
+Quasar powers **both sides** of Stellar HTTP 402 Machine Payments:
+- **Buyers (AI Agents / `packages/mcp`):** Hold only a scoped Agent session key (`USDC` or `XLM`) with hard on-chain Reflector USD caps; copy the pre-filled Claude / Cursor / Antigravity MCP config directly from `/agents`.
+- **Sellers (Any API Builder):** Monetize any Fetch / Cloudflare Workers / Next.js endpoint via Stellar `QuasarChannel` escrow in 3 lines using `withQuasarMpp` from [`packages/sdk/src/mpp.ts`](./packages/sdk/src/mpp.ts):
+
+```ts
+import { withQuasarMpp } from "@quasar/sdk";
+
+export const GET = withQuasarMpp(
+  { channelContract: "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM", asset: "USDC", rateStroops: "1000000" },
+  async (req, receipt) => Response.json({ fx: "live-reflector-sep40", paid: receipt.cumulativeStroops.toString() })
+);
+```
 
 ---
 
@@ -92,10 +120,10 @@ flowchart LR
 ## Live Interactive Browser Experience (Zero Extension Required, Gasless Enabled)
 
 Visit **[https://usequasar.pages.dev](https://usequasar.pages.dev)**, open the **Judge Tour (0/5)** checklist in the bottom-right corner, and click **"Deploy My Live Testnet Vault"** on any feature page:
-1. Auto-funds fresh Testnet accounts, deploys **your personal v3 `QuasarAccount` (`C...`)** on Stellar Testnet funded with **50 XLM**, persists it across refreshes, and routes transactions through **`/api/sponsor` Gasless Fee-Bumps**.
-2. **Guardian, Presets, Passkeys, P27 & Circuit Breaker (`/guardian`):** View live 3-tier XLM + SEP-40 USD meters, apply 1-click institutional **Treasury Policy Presets** (binding the live Reflector Testnet oracle), register an **RP-ID + origin-bound device Passkey** or connect **Varial / Freighter** via Protocol 27 `AddressWithDelegates`, and test **Emergency Freeze (Operator) → Unfreeze (ML-DSA-65 Guardian)**.
-3. **CFO W-Muxed Invoice Ledger (`/routing`):** Settle multiple virtual invoices (`#42`, `#108`, `#9001`, `#7777`) sharing one base `C...` vendor contract, watch each row reconcile `to_muxed_id=<id>` from Soroban SAC events, and **Export CSV / JSON** accounting ledgers.
-4. **HTTP 402 MPP & 3-Vector Prompt-Injection Suite (`/agents`):** Open a 5 XLM channel, stream live `mode=onchain` RPC-verified HTTP 402 calls backed by **Cloudflare KV (`MPP_KV`)**, settle & refund on-chain, and fire the **1-click 3-Vector Prompt-Injection Attack Suite** (`W...` phishing escape, 25 XLM over-cap drain, SAC `approve()` hijack) against live Soroban RPC.
+1. Auto-funds fresh Testnet accounts, acquires **25 real Circle Testnet USDC** (`CBIELTK6...DAMA`) directly via native Stellar SDEX liquidity, deploys **your personal v3 `QuasarAccount` (`C...`)** funded with **50 XLM + 25 USDC**, persists it across refreshes, and routes transactions through **`/api/sponsor` Gasless Fee-Bumps**.
+2. **Guardian, Multi-Asset Presets, Passkeys, P27 & Circuit Breaker (`/guardian`):** Toggle live **USDC / XLM** telemetry, apply 1-click institutional **Treasury Policy Presets** (binding live Reflector SEP-40 XLM & USDC feeds), register an **RP-ID + origin-bound device Passkey** or connect **Varial / Freighter**, share a **Read-Only Auditor Link** (`/proofs?vault=C...`), and test **Emergency Freeze → ML-DSA-65 Unfreeze**.
+3. **CFO W-Muxed Invoice Ledger & Shareable B2B Checkout (`/routing` & `/pay`):** Settle virtual invoices (`#42`, `#108`, `#9001`, `#7777`) in **Circle Testnet USDC or XLM**, click **`Share / QR`** on any row to generate a shareable **`/pay?w=...&asset=USDC`** checkout page with scannable QR code where external customers pay via **Varial / Freighter** or a 1-click external wallet while Soroban `to_muxed_id` events flip the invoice to **`PAID`** live, and **Export CSV / JSON** ledgers.
+4. **HTTP 402 Live FX Feed, 3-Vector Attack Suite & Developer Rails (`/agents`):** Open a 5 USDC or 5 XLM channel, stream live `mode=onchain` RPC-verified HTTP 402 calls backed by **Cloudflare KV (`MPP_KV`)** returning **live Reflector SEP-40 FX rates (`XLM`, `USDC`, `BTC`, `ETH`) & Stellar account risk analytics**, fire the **3-Vector Prompt-Injection Attack Suite**, and copy either the pre-populated **Claude/Cursor MCP config** or the **3-line `withQuasarMpp` seller middleware**.
 5. **Live Any-Vault Inspector & MCP (`/proofs`):** Query any `C...` vault on Stellar Testnet (or share `/proofs?vault=C...`) to inspect its live XLM balance, ML-DSA-65 Guardian fingerprint, freeze state, Reflector SEP-40 USD spend, and recent contract events, or copy the local `packages/mcp` config.
 
 ---

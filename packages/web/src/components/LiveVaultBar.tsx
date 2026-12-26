@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import {
+  ClipboardCheck,
   ExternalLink,
   Fuel,
   Loader2,
   Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   Sparkles,
   X,
 } from "lucide-react";
@@ -19,6 +21,8 @@ export const LiveVaultBar: React.FC<{
 }> = ({ deployment }) => {
   const {
     session,
+    selectedAsset,
+    setSelectedAsset,
     gaslessEnabled,
     setGaslessEnabled,
     busyStep,
@@ -32,6 +36,7 @@ export const LiveVaultBar: React.FC<{
     refreshBalance,
   } = useSandbox();
   const [syncing, setSyncing] = useState(false);
+  const [copiedAuditor, setCopiedAuditor] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
@@ -67,6 +72,7 @@ export const LiveVaultBar: React.FC<{
           </span>
           {session && (
             <>
+              <span className="badge green">{session.balanceUsdc} USDC</span>
               <span className="badge green">{session.balanceXlm} XLM</span>
               <span
                 className={`badge ${session.agentGranted ? "green" : "red"}`}
@@ -91,6 +97,30 @@ export const LiveVaultBar: React.FC<{
             flexWrap: "wrap",
           }}
         >
+          <div style={{ display: "inline-flex", gap: 4 }}>
+            {(["USDC", "XLM"] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                className="preset-chip"
+                onClick={() => setSelectedAsset(code)}
+                title={`Set active treasury asset to ${code}`}
+                style={
+                  selectedAsset === code
+                    ? {
+                        background: "#ffffff",
+                        color: "#000000",
+                        borderColor: "#ffffff",
+                        fontWeight: 600,
+                      }
+                    : undefined
+                }
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+
           <button
             className="preset-chip"
             onClick={() => setGaslessEnabled(!gaslessEnabled)}
@@ -142,6 +172,31 @@ export const LiveVaultBar: React.FC<{
               </a>
               <button
                 className="preset-chip"
+                onClick={() => {
+                  const url = `${window.location.origin}/proofs?vault=${encodeURIComponent(
+                    session.accountContractId
+                  )}`;
+                  navigator.clipboard?.writeText(url);
+                  setCopiedAuditor(true);
+                  setTimeout(() => setCopiedAuditor(false), 2000);
+                }}
+                title="Copy read-only CFO / Auditor live inspection link (zero keys)"
+              >
+                {copiedAuditor ? (
+                  <ClipboardCheck
+                    size={12}
+                    style={{ verticalAlign: "middle", marginRight: 5 }}
+                  />
+                ) : (
+                  <Share2
+                    size={12}
+                    style={{ verticalAlign: "middle", marginRight: 5 }}
+                  />
+                )}
+                {copiedAuditor ? "Copied Auditor Link" : "Auditor Link"}
+              </button>
+              <button
+                className="preset-chip"
                 disabled={Boolean(busyStep) || syncing}
                 onClick={async () => {
                   setSyncing(true);
@@ -186,11 +241,12 @@ export const LiveVaultBar: React.FC<{
 
       {!session && !busyStep && (
         <p className="body-text" style={{ marginTop: 8 }}>
-          Deploy a real 50 XLM post-quantum <code>QuasarAccount</code> on Stellar
-          Testnet right from your browser in ~15 seconds. Your vault persists
-          across reloads and uses our gasless <code>/api/sponsor</code> Fee-Bump
-          relayer so Passkey, Protocol 27 Delegate, <code>W...</code> invoice,
-          and HTTP 402 MPP transactions run live with zero wallet setup.
+          Deploy a real <strong>50 XLM + 25 real Circle Testnet USDC</strong>{" "}
+          post-quantum <code>QuasarAccount</code> on Stellar Testnet right from
+          your browser. Your vault persists across reloads and uses our gasless{" "}
+          <code>/api/sponsor</code> Fee-Bump relayer so Passkey, Protocol 27
+          Delegate, <code>W...</code> USDC/XLM invoices, and HTTP 402 MPP
+          channels run live with zero wallet setup.
         </p>
       )}
 

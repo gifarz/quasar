@@ -3,15 +3,19 @@ import { StrKey, encodeMuxedContractAddress } from "@stellar/stellar-sdk";
 import {
   ArrowLeft,
   CheckCircle2,
+  ClipboardCheck,
+  Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
   GitBranch,
   Loader2,
   Plus,
+  QrCode,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
 import { LiveVaultBar } from "../components/LiveVaultBar";
+import { QrCodeSvg } from "../components/QrCodeSvg";
 import { useSandbox } from "../context/SandboxContext";
 import { DeploymentManifest } from "./ProofsPage";
 import { MuxedTransferReceipt } from "../../../../packages/sdk/src/index";
@@ -24,18 +28,26 @@ interface RoutingPageProps {
 }
 
 const SAMPLE_INVOICES = [
-  { id: "42", vendorDept: "Cloud GPU Inference Cluster", amount: "0.50 XLM" },
-  { id: "108", vendorDept: "Global Contractor Payroll", amount: "0.50 XLM" },
-  { id: "9001", vendorDept: "Quantum Risk Data Feed", amount: "0.50 XLM" },
-  { id: "7777", vendorDept: "Soroban Security Audit Retainer", amount: "0.50 XLM" },
+  { id: "42", vendorDept: "Cloud GPU Inference Cluster", usdc: "1.00", xlm: "0.50" },
+  { id: "108", vendorDept: "Global Contractor Payroll", usdc: "2.50", xlm: "0.50" },
+  { id: "9001", vendorDept: "Reflector FX & Risk Feed", usdc: "1.50", xlm: "0.50" },
+  { id: "7777", vendorDept: "Soroban Security Audit Retainer", usdc: "5.00", xlm: "0.50" },
 ];
 
 export const RoutingPage: React.FC<RoutingPageProps> = ({
   onNavigate,
   deployment,
 }) => {
-  const { session, busyStep, busyAction, paidInvoices, payMuxedInvoiceOnChain } =
-    useSandbox();
+  const {
+    session,
+    selectedAsset,
+    busyStep,
+    busyAction,
+    paidInvoices,
+    payMuxedInvoiceOnChain,
+  } = useSandbox();
+  const [shareInvoiceId, setShareInvoiceId] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
   const defaultContract =
     session?.vendorContractId || deployment?.contracts.vendorContract || "";
 
@@ -79,19 +91,34 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
     }
   }, [contractId, virtualId]);
 
-  async function handlePayInvoiceId(idStr: string) {
+  async function handlePayInvoiceId(idStr: string, amountUnits?: string) {
     const base = contractId || defaultContract;
     if (!base) return;
     setVirtualId(idStr);
-    const res = await payMuxedInvoiceOnChain(base, BigInt(idStr));
+    const stroops = amountUnits
+      ? BigInt(Math.round(Number(amountUnits) * 1e7))
+      : undefined;
+    const res = await payMuxedInvoiceOnChain(base, BigInt(idStr), selectedAsset, stroops);
     setLiveReceipt({ txHash: res.txHash, receipt: res.receipt });
+  }
+
+  function buildPayCheckoutUrl(idStr: string, label: string, amountUnits: string) {
+    const base = contractId || defaultContract;
+    const w = base ? encodeMuxedContractAddress(base, idStr) : "";
+    const vaultId = session?.accountContractId || deployment?.contracts.quasarAccount || "";
+    return `${window.location.origin}/pay?w=${encodeURIComponent(w)}&invoice=${encodeURIComponent(
+      idStr
+    )}&amount=${encodeURIComponent(amountUnits)}&asset=${selectedAsset}&label=${encodeURIComponent(
+      label
+    )}${vaultId ? `&vault=${encodeURIComponent(vaultId)}` : ""}`;
   }
 
   function exportReconciledLedger(format: "csv" | "json") {
     const liveRows = Object.values(paidInvoices).map((p) => ({
       invoiceId: p.invoiceId,
       toMuxedId: p.reconciledMuxedId ?? p.invoiceId,
-      amountXlm: p.amountXlm,
+      asset: p.asset ?? "XLM",
+      amount: p.amountXlm,
       ledger: p.ledger ?? null,
       muxedAddress: p.muxedAddress,
       txHash: p.txHash,
@@ -105,7 +132,8 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
             {
               invoiceId: deployment.muxedExample.virtualId,
               toMuxedId: deployment.muxedExample.virtualId,
-              amountXlm: deployment.muxedExample.reconciledAmountStroops
+              asset: "XLM",
+              amount: deployment.muxedExample.reconciledAmountStroops
                 ? (
                     Number(deployment.muxedExample.reconciledAmountStroops) / 1e7
                   ).toFixed(2)
@@ -121,12 +149,13 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
       format === "json"
         ? JSON.stringify(rows, null, 2)
         : [
-            "invoice_id,to_muxed_id,amount_xlm,ledger,muxed_address,tx_hash,source",
+            "invoice_id,to_muxed_id,asset,amount,ledger,muxed_address,tx_hash,source",
             ...rows.map((r) =>
               [
                 r.invoiceId,
                 r.toMuxedId,
-                r.amountXlm,
+                r.asset,
+                r.amount,
                 r.ledger ?? "",
                 r.muxedAddress,
                 r.txHash,
@@ -213,6 +242,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
           <div className="invoice-table">
             {SAMPLE_INVOICES.map((inv) => {
               const base = contractId || defaultContract;
+              const invAmount = selectedAsset === "USDC" ? inv.usdc : inv.xlm;
               let wPreview = "";
               try {
                 if (base) wPreview = encodeMuxedContractAddress(base, inv.id);
@@ -220,63 +250,142 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                 wPreview = "";
               }
               const paid = paidInvoices[inv.id];
+              const isShareOpen = shareInvoiceId === inv.id;
+              const payUrl = base
+                ? buildPayCheckoutUrl(inv.id, inv.vendorDept, invAmount)
+                : "";
 
               return (
-                <div className="invoice-row" key={inv.id}>
-                  <div className="invoice-meta">
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                      <strong className="mono">INVOICE #{inv.id}</strong>
-                      <span>{inv.vendorDept}</span>
-                      <span className="badge">{inv.amount}</span>
-                    </div>
-                    {wPreview && (
-                      <div className="mono" style={{ color: "var(--subtle)", fontSize: "0.75rem", marginTop: 4 }}>
-                        {wPreview.slice(0, 22)}...{wPreview.slice(-14)}
+                <React.Fragment key={inv.id}>
+                  <div className="invoice-row">
+                    <div className="invoice-meta">
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <strong className="mono">INVOICE #{inv.id}</strong>
+                        <span>{inv.vendorDept}</span>
+                        <span className="badge">
+                          {invAmount} {selectedAsset}
+                        </span>
                       </div>
-                    )}
+                      {wPreview && (
+                        <div className="mono" style={{ color: "var(--subtle)", fontSize: "0.75rem", marginTop: 4 }}>
+                          {wPreview.slice(0, 22)}...{wPreview.slice(-14)}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="invoice-actions">
+                      {base && (
+                        <button
+                          type="button"
+                          className="preset-chip"
+                          onClick={() =>
+                            setShareInvoiceId(isShareOpen ? null : inv.id)
+                          }
+                          title="Generate shareable B2B payment link & QR code"
+                        >
+                          <QrCode
+                            size={12}
+                            style={{ verticalAlign: "middle", marginRight: 5 }}
+                          />
+                          Share / QR
+                        </button>
+                      )}
+                      {paid ? (
+                        <>
+                          <span className="badge green">
+                            PAID ({paid.amountXlm} {paid.asset ?? "XLM"}) · to_muxed_id={paid.reconciledMuxedId}
+                            {paid.ledger ? ` · #${paid.ledger}` : ""}
+                          </span>
+                          <a
+                            className="explorer-link"
+                            href={`${EXPLORER}/tx/${paid.txHash}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Tx <ExternalLink size={12} />
+                          </a>
+                        </>
+                      ) : (
+                        <>
+                          <span className="badge">UNPAID</span>
+                          <button
+                            className="preset-chip"
+                            disabled={!session || Boolean(busyStep)}
+                            onClick={() =>
+                              handlePayInvoiceId(inv.id, invAmount).catch(() => {})
+                            }
+                          >
+                            {busyAction === `invoice-${inv.id}` ? (
+                              <>
+                                <Loader2
+                                  size={12}
+                                  className="spin"
+                                  style={{ verticalAlign: "middle", marginRight: 5 }}
+                                />
+                                Paying…
+                              </>
+                            ) : (
+                              `Pay Live (${selectedAsset})`
+                            )}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="invoice-actions">
-                    {paid ? (
-                      <>
-                        <span className="badge green">
-                          PAID · to_muxed_id={paid.reconciledMuxedId}
-                          {paid.ledger ? ` · #${paid.ledger}` : ""}
-                        </span>
-                        <a
-                          className="explorer-link"
-                          href={`${EXPLORER}/tx/${paid.txHash}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Tx <ExternalLink size={12} />
-                        </a>
-                      </>
-                    ) : (
-                      <>
-                        <span className="badge">UNPAID</span>
-                        <button
-                          className="preset-chip"
-                          disabled={!session || Boolean(busyStep)}
-                          onClick={() => handlePayInvoiceId(inv.id).catch(() => {})}
-                        >
-                          {busyAction === `invoice-${inv.id}` ? (
-                            <>
-                              <Loader2
-                                size={12}
-                                className="spin"
-                                style={{ verticalAlign: "middle", marginRight: 5 }}
-                              />
-                              Paying…
-                            </>
-                          ) : (
-                            "Pay Live"
-                          )}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
+                  {isShareOpen && payUrl && (
+                    <div
+                      className="kv"
+                      style={{
+                        alignItems: "center",
+                        gap: 20,
+                        flexWrap: "wrap",
+                        padding: 18,
+                        borderColor: "rgba(255,255,255,0.22)",
+                      }}
+                    >
+                      <QrCodeSvg value={payUrl} size={136} />
+                      <div style={{ flex: 1, minWidth: 220 }}>
+                        <div className="card-title" style={{ fontSize: "0.95rem", marginBottom: 6 }}>
+                          Shareable B2B Checkout · Invoice #{inv.id} ({invAmount} {selectedAsset})
+                        </div>
+                        <p className="body-text" style={{ fontSize: "0.84rem", marginBottom: 10 }}>
+                          Customers can open this link and pay directly with Varial / Freighter or an external Testnet wallet—no Quasar account needed.
+                        </p>
+                        <div className="cta-row">
+                          <button
+                            type="button"
+                            className="preset-chip"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(payUrl);
+                              setCopiedShare(true);
+                              setTimeout(() => setCopiedShare(false), 2000);
+                            }}
+                          >
+                            {copiedShare ? (
+                              <ClipboardCheck size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                            ) : (
+                              <Copy size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                            )}
+                            {copiedShare ? "Copied Pay Link" : "Copy Pay Link"}
+                          </button>
+                          <a
+                            className="preset-chip"
+                            href={payUrl}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              const u = new URL(payUrl);
+                              window.history.pushState({}, "", `${u.pathname}${u.search}`);
+                              onNavigate("/pay");
+                            }}
+                          >
+                            Open Checkout Page <ExternalLink size={12} style={{ verticalAlign: "middle", marginLeft: 4 }} />
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </React.Fragment>
               );
             })}
           </div>
@@ -362,7 +471,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
             >
               {busyAction === `invoice-${encoded?.decodedId ?? virtualId}`
                 ? `Paying Invoice #${encoded?.decodedId ?? virtualId}…`
-                : `Pay 0.5 XLM to Invoice #${encoded?.decodedId ?? virtualId} On Testnet`}
+                : `Pay ${selectedAsset === "USDC" ? "1.00 USDC" : "0.50 XLM"} to Invoice #${encoded?.decodedId ?? virtualId} On Testnet`}
               <span className="btn-plus-disc" aria-hidden="true">
                 {busyAction === `invoice-${encoded?.decodedId ?? virtualId}` ? (
                   <Loader2 size={14} className="spin" />
