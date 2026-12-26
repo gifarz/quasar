@@ -6,7 +6,7 @@ use soroban_sdk::{
 };
 
 use crate::{
-    storage,
+    oracle, storage,
     types::{QuasarError, Signer, SpendLimit, SpendWindow, GUARDIAN_CONTEXT, MAX_SIGNATURES},
     webauthn,
 };
@@ -128,8 +128,8 @@ pub fn authenticate(
                 if roles.operator {
                     return Err(QuasarError::DuplicateSigner);
                 }
-                let pk = storage::passkey(env, &sig.key_id).ok_or(QuasarError::UnknownPasskey)?;
-                webauthn::verify(env, payload, &pk, &sig)?;
+                let rec = storage::passkey(env, &sig.key_id).ok_or(QuasarError::UnknownPasskey)?;
+                webauthn::verify(env, payload, &rec, &sig)?;
                 roles.operator = true;
             }
             Signer::Agent(sig) => {
@@ -204,9 +204,14 @@ pub fn classify(env: &Env, ctx: &Context, channel: &Option<Address>) -> Result<A
 }
 
 pub fn authorize(env: &Env, roles: &Roles, contexts: &Vec<Context>) -> Result<(), QuasarError> {
-    // The post-quantum Guardian is the root of trust.
+    // The post-quantum Guardian is the root of trust (always retains recovery
+    // authority even while the vault is frozen).
     if roles.guardian {
         return Ok(());
+    }
+    // Emergency circuit breaker: block all Operator & Agent operations when frozen.
+    if storage::is_frozen(env) {
+        return Err(QuasarError::VaultFrozen);
     }
     let channel = storage::channel(env);
     let now = env.ledger().timestamp();
@@ -228,7 +233,7 @@ fn authorize_operator(
     for ctx in contexts.iter() {
         match classify(env, &ctx, channel)? {
             Action::Admin(f) => {
-                if f != Symbol::new(env, "revoke_agent") {
+                if f != Symbol::new(env, "revoke_agent") && f != Symbol::new(env, "freeze") {
                     return Err(QuasarError::GuardianRequired);
                 }
             }
@@ -238,6 +243,20 @@ fn authorize_operator(
                 let mut w = storage::operator_window(env, &token);
                 charge(&mut w, &limit, amount, now)?;
                 storage::set_operator_window(env, &token, &w);
+
+                if let Some(usd_cap) = storage::operator_usd_cap(env, &token) {
+                    let mut uw = storage::operator_usd_window(env, &token);
+                    oracle::check_and_charge_usd(
+                        env,
+                        storage::oracle(env, &token),
+                        &mut uw,
+                        usd_cap,
+                        limit.window_secs,
+                        amount,
+                        now,
+                    )?;
+                    storage::set_operator_usd_window(env, &token, &uw);
+                }
             }
             // The deposit itself is a `transfer` sub-context and is limited above.
             Action::ChannelOpen { .. } => {}
@@ -260,6 +279,13 @@ fn authorize_agent(
         return Err(QuasarError::AgentExpired);
     }
 
+    let usd_cap = storage::agent_usd_cap(env, key);
+    let mut usd_window = if usd_cap.is_some() {
+        storage::agent_usd_window(env, key)
+    } else {
+        SpendWindow::default()
+    };
+
     let mut expected_channel_deposit: i128 = 0;
     let mut actual_channel_transfer: i128 = 0;
 
@@ -281,6 +307,18 @@ fn authorize_agent(
                     return Err(QuasarError::RecipientNotAllowed);
                 }
                 charge(&mut session.window, &grant.limit, amount, now)?;
+
+                if let Some(cap) = usd_cap {
+                    oracle::check_and_charge_usd(
+                        env,
+                        storage::oracle(env, &token),
+                        &mut usd_window,
+                        cap,
+                        grant.limit.window_secs,
+                        amount,
+                        now,
+                    )?;
+                }
             }
             Action::ChannelOpen { payee, token, commitment_key, deposit, ttl_secs } => {
                 if token != grant.token || commitment_key != *key {
@@ -304,5 +342,8 @@ fn authorize_agent(
         return Err(QuasarError::RecipientNotAllowed);
     }
     storage::set_agent(env, key, &session);
+    if usd_cap.is_some() {
+        storage::set_agent_usd_window(env, key, &usd_window);
+    }
     Ok(())
 }

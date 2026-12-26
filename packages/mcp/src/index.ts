@@ -25,10 +25,10 @@ import { handleMppRequest } from "../../web/public/_worker.js";
 
 const DEFAULT_ACCOUNT =
   process.env.QUASAR_ACCOUNT_ID ||
-  "CA6M4IF6LNT3JRR2OX3LMWUPLCRESGX53VRMBAG5DU4OM2LGGHKBSZMY";
+  "CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD";
 const DEFAULT_CHANNEL =
   process.env.QUASAR_CHANNEL_ID ||
-  "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+  "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
 const DEFAULT_RPC =
   process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
 const DEFAULT_MPP_URL =
@@ -364,7 +364,7 @@ async function runSelfTest() {
   if (toolCount !== 5) throw new Error(`Expected 5 MCP tools, got ${toolCount}`);
 
   const muxRes = await executeTool("quasar_encode_muxed_invoice", {
-    contractId: "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B",
+    contractId: "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD",
     virtualId: "42",
   });
   console.log("[3/5] quasar_encode_muxed_invoice ->", (muxRes as { wAddress: string }).wAddress);

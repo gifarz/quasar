@@ -3,6 +3,7 @@ import { StrKey, encodeMuxedContractAddress } from "@stellar/stellar-sdk";
 import {
   ArrowLeft,
   CheckCircle2,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   GitBranch,
@@ -86,6 +87,64 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
     setLiveReceipt({ txHash: res.txHash, receipt: res.receipt });
   }
 
+  function exportReconciledLedger(format: "csv" | "json") {
+    const liveRows = Object.values(paidInvoices).map((p) => ({
+      invoiceId: p.invoiceId,
+      toMuxedId: p.reconciledMuxedId ?? p.invoiceId,
+      amountXlm: p.amountXlm,
+      ledger: p.ledger ?? null,
+      muxedAddress: p.muxedAddress,
+      txHash: p.txHash,
+      source: "live-session",
+    }));
+    const rows =
+      liveRows.length > 0
+        ? liveRows
+        : deployment?.muxedExample
+        ? [
+            {
+              invoiceId: deployment.muxedExample.virtualId,
+              toMuxedId: deployment.muxedExample.virtualId,
+              amountXlm: deployment.muxedExample.reconciledAmountStroops
+                ? (
+                    Number(deployment.muxedExample.reconciledAmountStroops) / 1e7
+                  ).toFixed(2)
+                : "0.50",
+              ledger: deployment.muxedExample.reconciledLedger ?? null,
+              muxedAddress: deployment.muxedExample.invoice42,
+              txHash: deployment.transactions.agentMuxedPayment ?? "",
+              source: "reference-deployment",
+            },
+          ]
+        : [];
+    const content =
+      format === "json"
+        ? JSON.stringify(rows, null, 2)
+        : [
+            "invoice_id,to_muxed_id,amount_xlm,ledger,muxed_address,tx_hash,source",
+            ...rows.map((r) =>
+              [
+                r.invoiceId,
+                r.toMuxedId,
+                r.amountXlm,
+                r.ledger ?? "",
+                r.muxedAddress,
+                r.txHash,
+                r.source,
+              ].join(",")
+            ),
+          ].join("\n");
+    const blob = new Blob([content], {
+      type: format === "json" ? "application/json" : "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `quasar-reconciled-invoices.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <main id="main-content" className="page-wrap">
       <div className="container">
@@ -118,7 +177,25 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                 CFO Virtual Invoice Reconciliation Ledger
               </h2>
             </div>
-            <span className="badge">Zero Extra Contract Deployments</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => exportReconciledLedger("csv")}
+              >
+                <Download size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => exportReconciledLedger("json")}
+              >
+                <Download size={12} style={{ verticalAlign: "middle", marginRight: 5 }} />
+                Export JSON
+              </button>
+              <span className="badge">Zero Extra Contract Deployments</span>
+            </div>
           </div>
 
           <p className="body-text" style={{ marginBottom: 16 }}>

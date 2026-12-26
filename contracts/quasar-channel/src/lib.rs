@@ -26,6 +26,8 @@ use soroban_sdk::{
 
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod test_security;
 
 pub const COMMITMENT_DOMAIN: &[u8] = b"quasar-channel-v2";
 const TTL_EXTEND_TO: u32 = 518_400;

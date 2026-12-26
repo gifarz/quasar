@@ -11,8 +11,21 @@ const P256_HALF_N = P256_N >> 1n;
 export interface RegisteredPasskey {
   keyId: Uint8Array;
   publicKey65: Uint8Array; // 0x04 || X(32) || Y(32)
+  rpId: string;
+  rpIdHash: Uint8Array; // SHA-256(rpId), 32 bytes
+  origin: string;
+  requireUv: boolean;
   mode: "hardware" | "software";
   privateKey?: CryptoKey;
+}
+
+export async function computeRpIdHash(rpId: string): Promise<Uint8Array> {
+  return new Uint8Array(
+    await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(rpId)
+    )
+  );
 }
 
 export interface WebAuthnAssertionResult {
@@ -112,7 +125,8 @@ export function derEcdsaToLowSRaw64(der: Uint8Array): Uint8Array {
  * (TouchID, FaceID, Windows Hello, or security key).
  */
 export async function createBrowserPasskey(
-  userName = "operator@quasar.treasury"
+  userName = "operator@quasar.treasury",
+  requireUv = false
 ): Promise<RegisteredPasskey> {
   if (
     typeof window === "undefined" ||
@@ -122,13 +136,16 @@ export async function createBrowserPasskey(
     throw new Error("WebAuthn is not available in this environment.");
   }
 
+  const rpId = window.location.hostname;
+  const origin = window.location.origin;
+  const rpIdHash = await computeRpIdHash(rpId);
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const userId = crypto.getRandomValues(new Uint8Array(16));
 
   const cred = (await navigator.credentials.create({
     publicKey: {
       challenge,
-      rp: { name: "Quasar Quantum Treasury" },
+      rp: { id: rpId, name: "Quasar Quantum Treasury" },
       user: {
         id: userId,
         name: userName,
@@ -136,7 +153,7 @@ export async function createBrowserPasskey(
       },
       pubKeyCredParams: [{ alg: -7, type: "public-key" }], // ES256 (secp256r1)
       authenticatorSelection: {
-        userVerification: "preferred",
+        userVerification: requireUv ? "required" : "preferred",
         residentKey: "preferred",
       },
       timeout: 60_000,
@@ -163,6 +180,10 @@ export async function createBrowserPasskey(
   return {
     keyId: new Uint8Array(cred.rawId),
     publicKey65,
+    rpId,
+    rpIdHash,
+    origin,
+    requireUv,
     mode: "hardware",
   };
 }
@@ -206,7 +227,10 @@ export async function signWithBrowserPasskey(
  * Works in Node 22+ and all browsers.
  */
 export async function createSoftwarePasskey(
-  label = "quasar-passkey-v1"
+  label = "quasar-passkey-v1",
+  rpId = "usequasar.pages.dev",
+  origin = "https://usequasar.pages.dev",
+  requireUv = true
 ): Promise<RegisteredPasskey> {
   const kp = await globalThis.crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
@@ -221,10 +245,15 @@ export async function createSoftwarePasskey(
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
   const keyId = new TextEncoder().encode(`${label}-${suffixHex}`);
+  const rpIdHash = await computeRpIdHash(rpId);
 
   return {
     keyId,
     publicKey65: rawPub,
+    rpId,
+    rpIdHash,
+    origin,
+    requireUv,
     mode: "software",
     privateKey: kp.privateKey,
   };
@@ -238,27 +267,27 @@ export async function createSoftwarePasskey(
 export async function signWithSoftwarePasskey(
   passkey: RegisteredPasskey,
   payload32: Uint8Array,
-  origin = "https://usequasar.pages.dev"
+  originOverride?: string
 ): Promise<WebAuthnAssertionResult> {
   if (!passkey.privateKey) {
     throw new Error("Software passkey missing privateKey");
   }
+  const effectiveOrigin =
+    originOverride ?? passkey.origin ?? "https://usequasar.pages.dev";
   const challengeB64 = base64urlEncode(payload32);
   const clientDataStr = JSON.stringify({
     type: "webauthn.get",
     challenge: challengeB64,
-    origin,
+    origin: effectiveOrigin,
     crossOrigin: false,
   });
   const clientDataJSON = new TextEncoder().encode(clientDataStr);
 
   // 37-byte authenticatorData: rpIdHash(32) || flags(1: UP|UV = 0x05) || signCount(4)
-  const rpHash = new Uint8Array(
-    await globalThis.crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode("usequasar.pages.dev")
-    )
-  );
+  const rpHash =
+    passkey.rpIdHash && passkey.rpIdHash.length === 32
+      ? passkey.rpIdHash
+      : await computeRpIdHash(passkey.rpId ?? "usequasar.pages.dev");
   const authenticatorData = new Uint8Array(37);
   authenticatorData.set(rpHash, 0);
   authenticatorData[32] = 0x05; // UP (0x01) | UV (0x04)

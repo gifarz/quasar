@@ -87,19 +87,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="proof-strip">
               <div className="proof-stat">
                 <strong>ML-DSA-65</strong>
-                <span>CAP-0087 + Passkeys + P27</span>
+                <span>CAP-0087 + RP Passkeys + P27</span>
               </div>
               <div className="proof-stat">
-                <strong>15 / 15</strong>
-                <span>Unit + proptest fuzz tests</span>
+                <strong>65 / 65</strong>
+                <span>Unit, attack &amp; fuzz tests</span>
               </div>
               <div className="proof-stat">
-                <strong>12 Txs</strong>
+                <strong>17 Txs</strong>
                 <span>Verified on Testnet</span>
               </div>
               <div className="proof-stat">
-                <strong>HTTP 402</strong>
-                <span>Live /api/mpp server</span>
+                <strong>SEP-40 + 402</strong>
+                <span>Reflector USD &amp; KV MPP</span>
               </div>
               <div className="proof-stat">
                 <strong>{ledger ? `#${ledger.toLocaleString()}` : "Bell P30"}</strong>
@@ -298,9 +298,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                   <h3 className="card-title">Live Testnet Proofs & Builder Guide</h3>
                   <p className="body-text">
-                    Inspect all deployed Testnet contracts, click through 12
+                    Inspect all deployed v3 Testnet contracts, click through 17
                     verified Stellar Expert transactions, and run the 1 command
-                    verification harness locally.
+                    read-only proof verifier locally.
                   </p>
                 </div>
                 <span className="card-footer-link">

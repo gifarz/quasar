@@ -10,10 +10,13 @@ import {
   Plus,
   Shield,
   ShieldAlert,
+  Sliders,
+  Snowflake,
+  Unlock,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
 import { LiveVaultBar } from "../components/LiveVaultBar";
-import { useSandbox } from "../context/SandboxContext";
+import { TreasuryPresetId, useSandbox } from "../context/SandboxContext";
 import { DeploymentManifest } from "./ProofsPage";
 
 const GUARDIAN_CONTEXT = new TextEncoder().encode("quasar:guardian:v1");
@@ -45,6 +48,9 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     registerDelegateOnChain,
     payWithDelegateOnChain,
     rotateLimitWithGuardianOnChain,
+    applyTreasuryPresetOnChain,
+    freezeVaultOnChain,
+    unfreezeVaultOnChain,
   } = useSandbox();
 
   const [liveTxHash, setLiveTxHash] = useState<string | null>(null);
@@ -157,7 +163,11 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   Live On-Chain 3-Tier Authority & Rolling Window Telemetry
                 </h2>
               </div>
-              <span className="badge green">Soroban Persistent Storage</span>
+              <span className={`badge ${vaultOnChainState.isFrozen ? "red" : "green"}`}>
+                {vaultOnChainState.isFrozen
+                  ? "FROZEN · CIRCUIT BREAKER ACTIVE"
+                  : "ACTIVE · SOROBAN PERSISTENT STORAGE"}
+              </span>
             </div>
 
             <div className="grid-3" style={{ marginTop: 14 }}>
@@ -168,6 +178,8 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   Key Size: {vaultOnChainState.guardianBytes} bytes
                   <br />
                   SHA-256: {vaultOnChainState.guardianSha256Hex.slice(0, 16)}...
+                  <br />
+                  Oracle: {vaultOnChainState.oracle ? "Reflector SEP-40 LIVE" : "Optional (apply preset)"}
                 </p>
               </div>
 
@@ -190,6 +202,14 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                       ).toFixed(1)} XLM/tx`
                     : "unconfigured"}
                   )
+                  {vaultOnChainState.operatorUsdCap !== null && (
+                    <>
+                      <br />
+                      USD Guard: $
+                      {(Number(vaultOnChainState.operatorUsdWindow.spent) / 1e7).toFixed(3)}{" "}
+                      / ${(Number(vaultOnChainState.operatorUsdCap) / 1e7).toFixed(2)}
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -206,11 +226,165 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   {vaultOnChainState.agentSession
                     ? `${agSpent.toFixed(2)} / ${agCap.toFixed(2)} XLM · ${vaultOnChainState.agentSession.recipients.length} allowlisted`
                     : "REVOKED BY KILL SWITCH"}
+                  {vaultOnChainState.agentUsdCap !== undefined &&
+                    vaultOnChainState.agentUsdCap !== null && (
+                      <>
+                        <br />
+                        USD Guard: $
+                        {(
+                          Number(vaultOnChainState.agentUsdWindow?.spent ?? 0n) / 1e7
+                        ).toFixed(3)}{" "}
+                        / ${(Number(vaultOnChainState.agentUsdCap) / 1e7).toFixed(2)}
+                      </>
+                    )}
                 </p>
               </div>
             </div>
           </div>
         )}
+
+        {/* ONE-CLICK TREASURY POLICY PRESETS (SEP-40 ORACLE) & EMERGENCY CIRCUIT BREAKER */}
+        <div className="grid-2" style={{ marginTop: 0, marginBottom: 24 }}>
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Sliders size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  One-Click Treasury Policy Presets
+                </h2>
+              </div>
+              <span className="badge">Reflector SEP-40 USD Guard</span>
+            </div>
+
+            <p className="body-text">
+              Apply an institutional policy profile signed by your ML-DSA-65
+              Guardian. Each preset binds the live Reflector Testnet SEP-40
+              price oracle and enforces real-time USD rolling caps inside{" "}
+              <code>__check_auth</code> (fail-closed if stale).
+            </p>
+
+            <div className="cta-row" style={{ marginTop: 16 }}>
+              {(
+                [
+                  {
+                    id: "startup-ai" as TreasuryPresetId,
+                    label: "Startup AI Eng ($50 Op / $5 Agent)",
+                  },
+                  {
+                    id: "b2b-clearing" as TreasuryPresetId,
+                    label: "B2B W… Clearing ($100 Op / $20 Agent)",
+                  },
+                  {
+                    id: "dao-cold-hot" as TreasuryPresetId,
+                    label: "DAO Cold-Hot ($10 Op / $2 Agent)",
+                  },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  className="btn-glass-pill"
+                  disabled={!session || Boolean(busyStep)}
+                  onClick={() =>
+                    applyTreasuryPresetOnChain(preset.id)
+                      .then((h) => {
+                        setLiveTxLabel(`Applied Policy Preset: ${preset.label}`);
+                        setLiveTxHash(h);
+                      })
+                      .catch(() => {})
+                  }
+                >
+                  {busyAction === `preset-${preset.id}` && (
+                    <Loader2 size={14} className="spin" />
+                  )}
+                  {busyAction === `preset-${preset.id}`
+                    ? "Applying On-Chain…"
+                    : preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Snowflake size={18} color="#ffffff" />
+                <h2 className="card-title" style={{ marginBottom: 0 }}>
+                  Emergency Vault Circuit Breaker
+                </h2>
+              </div>
+              <span
+                className={`badge ${
+                  vaultOnChainState?.isFrozen ? "red" : "green"
+                }`}
+              >
+                {vaultOnChainState?.isFrozen ? "FROZEN" : "ARMED"}
+              </span>
+            </div>
+
+            <p className="body-text">
+              Any Operator can immediately call <code>freeze()</code> to halt
+              all Operator, Passkey, P27 Delegate, and AI Agent transfers
+              on-chain. Only the post-quantum <strong>ML-DSA-65 Guardian</strong>{" "}
+              can call <code>unfreeze()</code> to resume operations.
+            </p>
+
+            <div className="cta-row" style={{ marginTop: 16 }}>
+              <button
+                className="btn-danger-pill"
+                disabled={
+                  !session ||
+                  Boolean(vaultOnChainState?.isFrozen) ||
+                  Boolean(busyStep)
+                }
+                onClick={() =>
+                  freezeVaultOnChain()
+                    .then((h) => {
+                      setLiveTxLabel("Triggered Emergency Vault Freeze (Operator)");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                {busyAction === "vault-freeze" ? (
+                  <Loader2 size={15} className="spin" />
+                ) : (
+                  <Snowflake size={15} />
+                )}
+                {busyAction === "vault-freeze"
+                  ? "Freezing Vault…"
+                  : "Emergency Freeze Vault"}
+              </button>
+
+              <button
+                className="btn-primary-pill"
+                disabled={
+                  !session ||
+                  !vaultOnChainState?.isFrozen ||
+                  Boolean(busyStep)
+                }
+                onClick={() =>
+                  unfreezeVaultOnChain()
+                    .then((h) => {
+                      setLiveTxLabel("Restored Vault via ML-DSA-65 Guardian Unfreeze");
+                      setLiveTxHash(h);
+                    })
+                    .catch(() => {})
+                }
+              >
+                {busyAction === "vault-unfreeze"
+                  ? "Unfreezing (ML-DSA-65)…"
+                  : "Unfreeze Vault (ML-DSA-65)"}
+                <span className="btn-plus-disc" aria-hidden="true">
+                  {busyAction === "vault-unfreeze" ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Unlock size={14} strokeWidth={2.5} />
+                  )}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <div id="tour-passkey" className="grid-2 tour-target" style={{ marginTop: 0, marginBottom: 24 }}>
           {/* WEBAUTHN PASSKEYS & ML-DSA-65 */}
@@ -227,8 +401,10 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
 
             <p className="body-text">
               Register your device TouchID / FaceID / Windows Hello Passkey (or
-              a Web Crypto P-256 Passkey) via an ML-DSA-65 Guardian transaction,
-              then execute a live gasless Passkey transfer.
+              a Web Crypto P-256 Passkey) bound on-chain to exact{" "}
+              <code>rpIdHash</code> + <code>origin</code> + <code>UV</code> via
+              an ML-DSA-65 Guardian transaction, then execute a live gasless
+              Passkey transfer.
             </p>
 
             <div className="cta-row" style={{ marginTop: 18 }}>

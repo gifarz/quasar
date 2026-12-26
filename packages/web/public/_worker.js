@@ -8,9 +8,10 @@
  *    - In `onchain` mode (default), queries Soroban Testnet RPC (`getLedgerEntries`)
  *      to verify that `Channel(id)` actually exists on-chain, matches `commitment_key`,
  *      has `deposit >= cumulative`, and enforces monotonic voucher progression.
- *    - Replay note: `highestCumulativeSeen` is an in-memory per-isolate cache
- *      (hackathon scope). Global durability across isolates/cold starts requires
- *      a Cloudflare Durable Object, KV, or D1 binding before mainnet production.
+ *    - Replay durability: persists highest seen cumulative voucher per
+ *      `(channelContract, channelId)` in Cloudflare KV (`env.MPP_KV`, 30-day TTL)
+ *      across Worker cold starts and isolates, with an in-memory per-isolate
+ *      mirror for sub-ms warm reads (automatic in-memory fallback offline).
  *    - Returns live Soroban Testnet ledger telemetry + Quantum-Risk Posture audit
  *      for any Stellar `G...`, `C...`, or `W...` address (`?target=...`).
  *
@@ -27,6 +28,8 @@ const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const SOROBAN_RPC_URL = "https://soroban-testnet.stellar.org";
 const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const DEFAULT_CHANNEL_CONTRACT =
+  "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
+const LEGACY_V2_CHANNEL_CONTRACT =
   "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
 const ALLOWED_MPP_MODES = new Set(["onchain", "sandbox"]);
 const MAX_SPONSOR_CAP = 100_000_000n; // 10.0 XLM strict outer fee ceiling per tx
@@ -43,7 +46,7 @@ function getAllowedChannelContracts(env) {
         .filter(Boolean)
     );
   }
-  return new Set([DEFAULT_CHANNEL_CONTRACT]);
+  return new Set([DEFAULT_CHANNEL_CONTRACT, LEGACY_V2_CHANNEL_CONTRACT]);
 }
 
 const CORS_HEADERS = {
@@ -649,9 +652,16 @@ export async function handleMppRequest(request, env) {
     }
 
     // 2. On-Chain Soroban RPC Escrow Verification (`mode !== "sandbox"`)
+    const hasKv = Boolean(
+      env?.MPP_KV &&
+        typeof env.MPP_KV.get === "function" &&
+        typeof env.MPP_KV.put === "function"
+    );
     let escrowProof = {
       escrowVerifiedOnChain: false,
       mode: "sandbox",
+      replayStore: "none",
+      kvBound: hasKv,
       depositStroops: null,
       expiresAt: null,
     };
@@ -719,13 +729,24 @@ export async function handleMppRequest(request, env) {
           }
         );
       }
-      const monoKey = `${channelContract}:${channelId}`;
-      const prev = highestCumulativeSeen.get(monoKey) ?? onChain.claimed;
+      const monoKey = `mpp:mono:${channelContract}:${channelId}`;
+      const replayStore = hasKv ? "cloudflare-kv" : "isolate-memory";
+      let kvPrev = 0n;
+      if (hasKv) {
+        const stored = await env.MPP_KV.get(monoKey);
+        if (stored !== null && stored !== undefined && /^[0-9]+$/.test(String(stored))) {
+          kvPrev = BigInt(String(stored));
+        }
+      }
+      const memPrev = highestCumulativeSeen.get(monoKey) ?? 0n;
+      let prev = onChain.claimed;
+      if (memPrev > prev) prev = memPrev;
+      if (kvPrev > prev) prev = kvPrev;
       if (cumulative <= prev) {
         return new Response(
           JSON.stringify({
             status: 402,
-            error: `Non-monotonic voucher: cumulative ${cumulative} must exceed ${prev}`,
+            error: `Non-monotonic voucher: cumulative ${cumulative} must exceed ${prev} (store=${replayStore})`,
           }),
           {
             status: 402,
@@ -734,9 +755,16 @@ export async function handleMppRequest(request, env) {
         );
       }
       highestCumulativeSeen.set(monoKey, cumulative);
+      if (hasKv) {
+        await env.MPP_KV.put(monoKey, cumulative.toString(), {
+          expirationTtl: 60 * 60 * 24 * 30,
+        });
+      }
       escrowProof = {
         escrowVerifiedOnChain: true,
         mode: "onchain",
+        replayStore,
+        kvBound: hasKv,
         depositStroops: onChain.deposit.toString(),
         expiresAt: Number(onChain.expiresAt),
       };
@@ -748,7 +776,7 @@ export async function handleMppRequest(request, env) {
     const entropy = crypto.getRandomValues(new Uint8Array(16));
     const entropyHex = bytesToHex(entropy);
 
-    const receiptHeader = `verified="true", method="stellar-channel-v2", escrow="${escrowProof.mode}", channelId="${channelId}", cumulative="${cumulative}", verifyMs="${verifyMs}"`;
+    const receiptHeader = `verified="true", method="stellar-channel-v2", escrow="${escrowProof.mode}", replayStore="${escrowProof.replayStore}", channelId="${channelId}", cumulative="${cumulative}", verifyMs="${verifyMs}"`;
 
     return new Response(
       JSON.stringify(

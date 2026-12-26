@@ -34,13 +34,13 @@ async function main() {
   const isLive = process.argv.includes("--live");
   const isOffline = process.argv.includes("--offline");
   const baseUrl = "https://usequasar.pages.dev";
-  const dispatchMpp = (req: Request, env?: Record<string, string>): Promise<Response> =>
+  const dispatchMpp = (req: Request, env?: Record<string, unknown>): Promise<Response> =>
     isLive ? fetch(req) : handleMppRequest(req, env);
-  const dispatchSponsor = (req: Request, env?: Record<string, string>): Promise<Response> =>
+  const dispatchSponsor = (req: Request, env?: Record<string, unknown>): Promise<Response> =>
     isLive ? fetch(req) : handleSponsorRequest(req, env);
 
-  const ch = "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
-  const fakeCh = "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B";
+  const ch = "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
+  const fakeCh = "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD";
   const totalSteps = isOffline ? 3 : 5;
 
   // 1. HTTP 402 Challenge
@@ -119,9 +119,28 @@ async function main() {
         `Expected 403 when ALLOW_SANDBOX_MPP=false, got ${rSandboxDisabled.status}`
       );
     }
+
+    // Verify kvBound flag surfaces when Cloudflare KV (`MPP_KV`) binding is injected
+    const kvStore = new Map<string, string>();
+    const mockKv = {
+      get: async (k: string) => kvStore.get(k) ?? null,
+      put: async (k: string, v: string) => {
+        kvStore.set(k, v);
+      },
+    };
+    const rKvSandbox = await dispatchMpp(
+      new Request(`${baseUrl}/api/mpp?mode=sandbox`, {
+        headers: { Authorization: authSandbox },
+      }),
+      { MPP_KV: mockKv }
+    );
+    const kvBody = await rKvSandbox.json();
+    if (!kvBody?.receipt?.kvBound) {
+      throw new Error(`Expected receipt.kvBound=true with MPP_KV binding, got ${JSON.stringify(kvBody?.receipt)}`);
+    }
   }
   console.log(
-    `[3/${totalSteps}] Security regressions passed (query allowlist 403, header allowlist 403, mode downgrade 402${isLive ? "" : ", sandbox kill-flag 403"})`
+    `[3/${totalSteps}] Security regressions passed (query allowlist 403, header allowlist 403, mode downgrade 402${isLive ? "" : ", sandbox kill-flag 403, MPP_KV binding OK"})`
   );
 
   // 4. On-Chain Soroban RPC Escrow Verification (`mode=onchain`)

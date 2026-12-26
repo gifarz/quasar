@@ -14,22 +14,41 @@ use soroban_sdk::{
 };
 
 use crate::{
-    webauthn, AgentGrant, Ed25519Signature, QuasarAccount, QuasarAccountClient, QuasarError,
-    Signer, SpendLimit, WebAuthnSignature, GUARDIAN_CONTEXT,
+    webauthn, AgentGrant, Ed25519Signature, PasskeyRecord, QuasarAccount, QuasarAccountClient,
+    QuasarError, Signer, SpendLimit, WebAuthnSignature, GUARDIAN_CONTEXT,
 };
 
-struct Keys {
-    guardian_sk: MlDsaSigningKey<MlDsa65>,
-    guardian_pk: BytesN<1952>,
-    op_sk: EdSigningKey,
-    op_pk: BytesN<32>,
-    agent_sk: EdSigningKey,
-    agent_pk: BytesN<32>,
-    passkey_sk: P256SigningKey,
-    passkey_pk: BytesN<65>,
+pub(crate) const TEST_RP_ID: &[u8] = b"usequasar.pages.dev";
+pub(crate) const TEST_ORIGIN: &[u8] = b"https://usequasar.pages.dev";
+
+pub(crate) struct Keys {
+    pub guardian_sk: MlDsaSigningKey<MlDsa65>,
+    pub guardian_pk: BytesN<1952>,
+    pub op_sk: EdSigningKey,
+    pub op_pk: BytesN<32>,
+    pub agent_sk: EdSigningKey,
+    pub agent_pk: BytesN<32>,
+    pub passkey_sk: P256SigningKey,
+    pub passkey_pk: BytesN<65>,
 }
 
-fn gen_keys(env: &Env) -> Keys {
+pub(crate) fn test_rp_id_hash(env: &Env, rp_id: &[u8]) -> BytesN<32> {
+    let h = Sha256::digest(rp_id);
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&h);
+    BytesN::from_array(env, &arr)
+}
+
+pub(crate) fn test_passkey_record(env: &Env, pk: &BytesN<65>, require_uv: bool) -> PasskeyRecord {
+    PasskeyRecord {
+        public_key: pk.clone(),
+        rp_id_hash: test_rp_id_hash(env, TEST_RP_ID),
+        origin: Bytes::from_slice(env, TEST_ORIGIN),
+        require_uv,
+    }
+}
+
+pub(crate) fn gen_keys(env: &Env) -> Keys {
     let seed = Seed::from([7u8; 32]);
     let guardian_sk = MlDsaSigningKey::<MlDsa65>::from_seed(&seed);
     let g_enc = guardian_sk.expanded_key().verifying_key().encode();
@@ -59,7 +78,7 @@ fn gen_keys(env: &Env) -> Keys {
     }
 }
 
-fn sign_guardian(env: &Env, sk: &MlDsaSigningKey<MlDsa65>, payload: &BytesN<32>) -> Signer {
+pub(crate) fn sign_guardian(env: &Env, sk: &MlDsaSigningKey<MlDsa65>, payload: &BytesN<32>) -> Signer {
     let sig = sk
         .expanded_key()
         .sign_deterministic(&payload.to_array(), GUARDIAN_CONTEXT)
@@ -70,7 +89,7 @@ fn sign_guardian(env: &Env, sk: &MlDsaSigningKey<MlDsa65>, payload: &BytesN<32>)
     Signer::Guardian(BytesN::from_array(env, &arr))
 }
 
-fn sign_ed25519(env: &Env, sk: &EdSigningKey, payload: &BytesN<32>) -> Ed25519Signature {
+pub(crate) fn sign_ed25519(env: &Env, sk: &EdSigningKey, payload: &BytesN<32>) -> Ed25519Signature {
     let sig = sk.sign(&payload.to_array());
     Ed25519Signature {
         public_key: BytesN::from_array(env, &sk.verifying_key().to_bytes()),
@@ -78,23 +97,21 @@ fn sign_ed25519(env: &Env, sk: &EdSigningKey, payload: &BytesN<32>) -> Ed25519Si
     }
 }
 
-fn sign_passkey(
+pub(crate) fn sign_passkey_custom(
     env: &Env,
     sk: &P256SigningKey,
     key_id: &[u8],
-    payload: &BytesN<32>,
+    rp_id: &[u8],
+    client_data: &[u8],
     flags: u8,
 ) -> Signer {
-    let challenge = webauthn::base64url_32(&payload.to_array());
-    let mut cd = std::vec::Vec::new();
-    cd.extend_from_slice(b"{\"type\":\"webauthn.get\",\"challenge\":\"");
-    cd.extend_from_slice(&challenge);
-    cd.extend_from_slice(b"\",\"origin\":\"https://quasar.stellar.test\"}");
-
+    let rp_hash = Sha256::digest(rp_id);
     let mut auth_data = [0u8; 37];
+    auth_data[0..32].copy_from_slice(&rp_hash);
     auth_data[32] = flags;
+    auth_data[36] = 1;
 
-    let cd_hash = Sha256::digest(&cd);
+    let cd_hash = Sha256::digest(client_data);
     let mut msg = std::vec::Vec::with_capacity(37 + 32);
     msg.extend_from_slice(&auth_data);
     msg.extend_from_slice(&cd_hash);
@@ -108,12 +125,29 @@ fn sign_passkey(
     Signer::Passkey(WebAuthnSignature {
         key_id: Bytes::from_slice(env, key_id),
         authenticator_data: Bytes::from_slice(env, &auth_data),
-        client_data_json: Bytes::from_slice(env, &cd),
+        client_data_json: Bytes::from_slice(env, client_data),
         signature: BytesN::from_array(env, &sig_arr),
     })
 }
 
-fn transfer_ctx(
+pub(crate) fn sign_passkey(
+    env: &Env,
+    sk: &P256SigningKey,
+    key_id: &[u8],
+    payload: &BytesN<32>,
+    flags: u8,
+) -> Signer {
+    let challenge = webauthn::base64url_32(&payload.to_array());
+    let mut cd = std::vec::Vec::new();
+    cd.extend_from_slice(b"{\"type\":\"webauthn.get\",\"challenge\":\"");
+    cd.extend_from_slice(&challenge);
+    cd.extend_from_slice(b"\",\"origin\":\"");
+    cd.extend_from_slice(TEST_ORIGIN);
+    cd.extend_from_slice(b"\"}");
+    sign_passkey_custom(env, sk, key_id, TEST_RP_ID, &cd, flags)
+}
+
+pub(crate) fn transfer_ctx(
     env: &Env,
     token: &Address,
     from: &Address,
@@ -127,7 +161,7 @@ fn transfer_ctx(
     })
 }
 
-fn admin_ctx(env: &Env, account: &Address, fn_name: &str) -> Context {
+pub(crate) fn admin_ctx(env: &Env, account: &Address, fn_name: &str) -> Context {
     Context::Contract(ContractContext {
         contract: account.clone(),
         fn_name: Symbol::new(env, fn_name),
@@ -135,7 +169,7 @@ fn admin_ctx(env: &Env, account: &Address, fn_name: &str) -> Context {
     })
 }
 
-fn muxed_contract(env: &Env, contract: &Address, id: u64) -> MuxedAddress {
+pub(crate) fn muxed_contract(env: &Env, contract: &Address, id: u64) -> MuxedAddress {
     let sc_addr: ScAddress = contract.clone().try_into().unwrap();
     let cid = match sc_addr {
         ScAddress::Contract(c) => c,
@@ -148,7 +182,7 @@ fn muxed_contract(env: &Env, contract: &Address, id: u64) -> MuxedAddress {
     MuxedAddress::try_from_val(env, &soroban_sdk::Val::try_from_val(env, &sc_val).unwrap()).unwrap()
 }
 
-fn setup() -> (Env, Address, QuasarAccountClient<'static>, Keys) {
+pub(crate) fn setup() -> (Env, Address, QuasarAccountClient<'static>, Keys) {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().set_timestamp(1_000);
@@ -245,7 +279,10 @@ fn passkey_webauthn_verifies_and_enforces_flags() {
     let token = Address::generate(&env);
     let recipient = Address::generate(&env);
 
-    client.set_passkey(&Bytes::from_slice(&env, b"yubikey-1"), &Some(keys.passkey_pk.clone()));
+    client.set_passkey(
+        &Bytes::from_slice(&env, b"yubikey-1"),
+        &Some(test_passkey_record(&env, &keys.passkey_pk, false)),
+    );
     client.set_operator_limit(
         &token,
         &Some(SpendLimit { max_per_tx: 500, max_per_window: 1000, window_secs: 300 }),

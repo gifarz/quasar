@@ -229,9 +229,9 @@ export function buildHtml(
     <div class="sub">Not a prompt. Not a wrapper vault. Every transfer and channel open is checked natively by the Stellar smart account.</div>
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-num mint">1,952 B</div><div class="stat-lbl">ML-DSA-65 Guardian Key</div></div>
-      <div class="stat-card"><div class="stat-num">15 / 15</div><div class="stat-lbl">Rust + Proptest Fuzz</div></div>
-      <div class="stat-card"><div class="stat-num">12 Txs</div><div class="stat-lbl">Verified on Testnet</div></div>
-      <div class="stat-card"><div class="stat-num mint">CI Green</div><div class="stat-lbl">3 / 3 GitHub Actions</div></div>
+      <div class="stat-card"><div class="stat-num">65 / 65</div><div class="stat-lbl">Rust Security &amp; Fuzz</div></div>
+      <div class="stat-card"><div class="stat-num">17 Txs</div><div class="stat-lbl">Verified on Testnet</div></div>
+      <div class="stat-card"><div class="stat-num mint">SEP-40</div><div class="stat-lbl">Reflector USD Guard</div></div>
     </div>
   </section>
 
@@ -243,19 +243,19 @@ export function buildHtml(
       <div class="tier-card">
         <span class="tier-tag pq">POST-QUANTUM · FIPS 204</span>
         <div class="tier-title">1. Guardian Root</div>
-        <div class="tier-body">Controls policy updates, key rotation, and upgrades using native NIST ML-DSA-65 lattice signatures.</div>
+        <div class="tier-body">Controls policy updates, SEP-40 oracle binding, unfreeze(), key rotation, and upgrades using native ML-DSA-65.</div>
         <div class="tier-meta">1,952B pubkey · 3,309B sig · CAP-0087</div>
       </div>
       <div class="tier-card">
         <span class="tier-tag cl">CLASSICAL · BOUNDED</span>
         <div class="tier-title">2. Operator Tier</div>
-        <div class="tier-body">WebAuthn secp256r1 Passkeys or Protocol 27 delegated G… wallets with rolling caps + emergency kill switch.</div>
-        <div class="tier-meta">Rolling window · revoke_agent only</div>
+        <div class="tier-body">RP-ID + origin-bound WebAuthn Passkeys or P27 delegated wallets with XLM + USD caps, kill switch &amp; freeze().</div>
+        <div class="tier-meta">rpIdHash + origin · freeze() · revoke_agent</div>
       </div>
       <div class="tier-card">
         <span class="tier-tag cl">CLASSICAL · FIREWALLED</span>
         <div class="tier-title">3. AI Agent Key</div>
-        <div class="tier-body">Single-token session key locked to recipient allowlists, expiry, and exact channel-deposit matching.</div>
+        <div class="tier-body">Single-token session key locked to allowlists, expiry, live Reflector USD caps &amp; exact channel-deposit matching.</div>
         <div class="tier-meta">Repo-local MCP · Zero master key</div>
       </div>
     </div>
@@ -273,9 +273,9 @@ export function buildHtml(
 <span class="code-line">roles.guardian = <span class="kw">true</span>;</span></div>
       </div>
       <div>
-        <div class="kicker">Root Of Trust</div>
-        <div class="h2">No oracle.<br/>No server to trust.</div>
-        <div class="sub" style="text-align:left;font-size:25px;">Verified natively inside Stellar Core using Protocol 30 host functions. Daily spends run gaslessly via Passkeys and Protocol 27 <code style="color:var(--mint);">delegate_auth()</code>.</div>
+        <div class="kicker">Root Of Trust + Live USD Guard</div>
+        <div class="h2">Native ML-DSA-65.<br/>Fail-closed USD caps.</div>
+        <div class="sub" style="text-align:left;font-size:25px;">Verified natively inside Stellar Core via Protocol 30 host functions, paired with live Reflector SEP-40 USD caps and RP-bound Passkeys.</div>
       </div>
     </div>
   </section>
@@ -287,18 +287,18 @@ export function buildHtml(
     <div class="mux-card">
       <div class="mux-row">
         <strong>INVOICE #42</strong>
-        <span class="mono">WDMJ2E4SZ4YFQXJ7…AAAAFJRKM → base CDMJ2E…RYM7B</span>
+        <span class="mono">WAZG2LQ5XFMA6DFL…AAAAFLQ4Y → base CAZG2L…7PJXD</span>
         <span class="mux-status" data-rev="0.18">PAID · id=42</span>
       </div>
       <div class="mux-row">
         <strong>INVOICE #108</strong>
-        <span class="mono">WDMJ2E4SZ4YFQXJ7…AAAANRQI4 → base CDMJ2E…RYM7B</span>
+        <span class="mono">WAZG2LQ5XFMA6DFL…AAAANRQI4 → base CAZG2L…7PJXD</span>
         <span class="mux-status" data-rev="0.48">PAID · id=108</span>
       </div>
       <div class="mux-row">
         <strong>INVOICE #9001</strong>
-        <span class="mono">WDMJ2E4SZ4YFQXJ7…AABDFG2MK → base CDMJ2E…RYM7B</span>
-        <span class="mux-status pending">0.50 XLM · READY</span>
+        <span class="mono">WAZG2LQ5XFMA6DFL…AABDFG2MK → base CAZG2L…7PJXD</span>
+        <span class="mux-status pending">CSV / JSON EXPORT</span>
       </div>
     </div>
     <div class="stepper">
@@ -314,11 +314,11 @@ export function buildHtml(
     <div class="kicker">Adversarial Security Checks</div>
     <div class="h2">What if the agent goes rogue?</div>
     <div class="attack-list">
-      <div class="attack-row" data-rev="0.12"><span>Transfer to unallowlisted address</span><span class="attack-badge">REJECTED · RecipientNotAllowed</span></div>
-      <div class="attack-row" data-rev="0.28"><span>Smuggle extra transfer to channel contract</span><span class="attack-badge">REJECTED · Deposit mismatch</span></div>
-      <div class="attack-row" data-rev="0.44"><span>Downgrade /api/mpp onchain → sandbox</span><span class="attack-badge">REJECTED · HTTP 402</span></div>
-      <div class="attack-row" data-rev="0.60"><span>Supply fake channel contract header</span><span class="attack-badge">REJECTED · HTTP 403</span></div>
-      <div class="attack-row" data-rev="0.76"><span>Operator triggers kill switch (revoke_agent)</span><span class="attack-badge revoked">SESSION REVOKED</span></div>
+      <div class="attack-row" data-rev="0.12"><span>Unallowlisted W… phishing address (#666)</span><span class="attack-badge">REJECTED · RecipientNotAllowed</span></div>
+      <div class="attack-row" data-rev="0.28"><span>Over-cap drain (25 XLM) or SAC approve() escape</span><span class="attack-badge">REJECTED · Limit / Context Guard</span></div>
+      <div class="attack-row" data-rev="0.44"><span>Spoofed WebAuthn origin (.evil.com) or stale oracle</span><span class="attack-badge">REJECTED · Fail-Closed</span></div>
+      <div class="attack-row" data-rev="0.60"><span>HTTP 402 mode downgrade or fake channel contract</span><span class="attack-badge">REJECTED · HTTP 402 / 403</span></div>
+      <div class="attack-row" data-rev="0.76"><span>Operator freeze() halts vault → ML-DSA-65 unfreeze()</span><span class="attack-badge revoked">CIRCUIT BREAKER</span></div>
     </div>
   </section>
 
@@ -349,7 +349,7 @@ export function buildHtml(
     <div class="mpp-flow">
       <div class="flow-card" data-rev="0.06"><div class="flow-n">01 · OPEN</div><div class="flow-t">Escrow Channel</div><div class="flow-d">Agent opens a 5 XLM channel inside QuasarChannel v2.</div><div class="flow-val">5.00 XLM</div></div>
       <div class="flow-card" data-rev="0.24"><div class="flow-n">02 · CHALLENGE</div><div class="flow-t">HTTP 402</div><div class="flow-d">/api/mpp returns WWW-Authenticate challenge.</div><div class="flow-val">status 402</div></div>
-      <div class="flow-card active" data-rev="0.42"><div class="flow-n">03 · VERIFY</div><div class="flow-t">RPC Escrow Check</div><div class="flow-d">Live getLedgerEntries checks deposit, expiry &amp; key.</div><div class="flow-val">mode=onchain</div></div>
+      <div class="flow-card active" data-rev="0.42"><div class="flow-n">03 · VERIFY</div><div class="flow-t">RPC + KV Replay</div><div class="flow-d">Live getLedgerEntries + Cloudflare KV high-water mark.</div><div class="flow-val">MPP_KV + onchain</div></div>
       <div class="flow-card" data-rev="0.60"><div class="flow-n">04 · STREAM</div><div class="flow-t">Signed Vouchers</div><div class="flow-d">Network-bound Ed25519 vouchers verified in ms.</div><div class="flow-val">&lt;15 ms / call</div></div>
       <div class="flow-card" data-rev="0.78"><div class="flow-n">05 · CLOSE</div><div class="flow-t">1-Tx Settle</div><div class="flow-d">Provider paid exact total, remainder refunded.</div><div class="flow-val">0.50 / 4.50 XLM</div></div>
     </div>
@@ -360,11 +360,11 @@ export function buildHtml(
     <div class="kicker">Read-Only Verification · Zero Secrets · Zero New Txs</div>
     <div class="h2" style="color:#0a0a0c;">$ npm run verify:proofs</div>
     <div class="proof-table">
-      <div class="proof-row"><strong>QuasarAccount v2</strong><span class="mono">CA6M4IF6…BSZMY · wasm 78e3aa78…ab348a</span><span class="proof-pass">PASS</span></div>
-      <div class="proof-row"><strong>QuasarChannel v2</strong><span class="mono">CAMQJFFB…OHK6R · wasm 0b15c9f4…a4fc69</span><span class="proof-pass">PASS</span></div>
-      <div class="proof-row"><strong>CAP-0084 Invoice #42</strong><span class="mono">WDMJ2E…FJRKM → ledger #6264105</span><span class="proof-pass">PASS</span></div>
-      <div class="proof-row"><strong>12 Testnet Transactions</strong><span class="mono">Guardian · Passkey · P27 · Muxed · Channel · Kill Switch</span><span class="proof-pass">12 / 12 PASS</span></div>
-      <div class="proof-row"><strong>Tests &amp; GitHub Actions</strong><span class="mono">15/15 Rust + proptest fuzz · 3/3 CI jobs green</span><span class="proof-pass">GREEN</span></div>
+      <div class="proof-row"><strong>QuasarAccount v3</strong><span class="mono">CDND5M3G…6BDCXRD · wasm e0db7eb2…7d3f9e</span><span class="proof-pass">PASS</span></div>
+      <div class="proof-row"><strong>QuasarChannel v2</strong><span class="mono">CB7FAKHH…TSASFM · wasm 0b15c9f4…a4fc69</span><span class="proof-pass">PASS</span></div>
+      <div class="proof-row"><strong>Reflector SEP-40 + W… #42</strong><span class="mono">CCYOZJCO…MJRN63 · WAZG2L…FLQ4Y (ledger #6447695)</span><span class="proof-pass">PASS</span></div>
+      <div class="proof-row"><strong>17 Testnet Transactions</strong><span class="mono">Guardian · SEP-40 · RP Passkey · P27 · Muxed · Freeze · Kill</span><span class="proof-pass">17 / 17 PASS</span></div>
+      <div class="proof-row"><strong>Tests &amp; GitHub Actions</strong><span class="mono">65/65 Rust security &amp; fuzz · CI + Testnet Verify green</span><span class="proof-pass">GREEN</span></div>
     </div>
   </section>
 
@@ -375,9 +375,9 @@ export function buildHtml(
     <div class="recap-grid">
       <span class="recap-pill mint">On-chain firewall</span>
       <span class="recap-pill">Post-quantum Guardian</span>
-      <span class="recap-pill">Zero-deploy invoices</span>
-      <span class="recap-pill mint">Real RPC escrow</span>
-      <span class="recap-pill">Gasless Fee-Bump</span>
+      <span class="recap-pill">Reflector SEP-40 USD</span>
+      <span class="recap-pill mint">RP Passkeys &amp; Freeze</span>
+      <span class="recap-pill">Cloudflare KV 402</span>
     </div>
   </section>
 

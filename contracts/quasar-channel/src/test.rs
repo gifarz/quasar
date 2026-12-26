@@ -10,7 +10,7 @@ use soroban_sdk::{
 
 use crate::{ChannelError, QuasarChannel, QuasarChannelClient};
 
-fn sign_commitment(
+pub(crate) fn sign_commitment(
     env: &Env,
     client: &QuasarChannelClient,
     sk: &SigningKey,
@@ -24,7 +24,7 @@ fn sign_commitment(
     BytesN::from_array(env, &sig.to_bytes())
 }
 
-fn setup() -> (
+pub(crate) fn setup() -> (
     Env,
     QuasarChannelClient<'static>,
     Address,

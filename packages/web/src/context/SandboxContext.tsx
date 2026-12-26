@@ -3,6 +3,7 @@ import {
   Asset,
   Keypair,
   Networks,
+  StrKey,
   nativeToScVal,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -11,6 +12,7 @@ import {
   MuxedTransferReceipt,
   OnChainVaultState,
   QuasarClient,
+  REFLECTOR_TESTNET_ORACLE,
   RegisteredPasskey,
   createBrowserPasskey,
   createSoftwarePasskey,
@@ -78,10 +80,22 @@ export interface MppCallTrace {
   verifyMs: number;
   escrowMode: string;
   escrowVerifiedOnChain: boolean;
+  replayStore?: string;
   quantumPosture: string;
   testnetLedger: number | null;
   requestHeader: string;
   receiptHeader: string;
+}
+
+export type TreasuryPresetId = "startup-ai" | "b2b-clearing" | "dao-cold-hot";
+
+export interface AttackVectorResult {
+  id: string;
+  label: string;
+  attackSummary: string;
+  expectedGuard: string;
+  blocked: boolean;
+  rpcDetail: string;
 }
 
 export interface LiveNotice {
@@ -141,18 +155,22 @@ interface SandboxContextValue {
     refundedXlm: string;
   }>;
   testRogueFirewallOnChain: () => Promise<string>;
+  runPromptInjectionSuiteOnChain: () => Promise<AttackVectorResult[]>;
+  applyTreasuryPresetOnChain: (presetId: TreasuryPresetId) => Promise<string>;
+  freezeVaultOnChain: () => Promise<string>;
+  unfreezeVaultOnChain: () => Promise<string>;
   toggleKillSwitchOnChain: () => Promise<string>;
 }
 
 const SandboxContext = createContext<SandboxContextValue | null>(null);
 
-const STORAGE_KEY = "quasar.liveVault.v3";
+const STORAGE_KEY = "quasar.liveVault.v4";
 const DEFAULT_WASM_HASH =
-  "78e3aa78b330fe6394645fa883ac28e60b1a550fb3a1ae4a3ac8decfdaab348a";
+  "e0db7eb29c53b21fdc2fec66d470156a29b49eeda77de1fe40f7e3691a7d3f9e";
 const DEFAULT_CHANNEL_ID =
-  "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+  "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
 const DEFAULT_VENDOR_ID =
-  "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B";
+  "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD";
 const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
 
 const INITIAL_MISSIONS: JudgeMissions = {
@@ -292,6 +310,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           ? {
               keyId: hexToBytes(saved.hardwarePasskey.keyIdHex),
               publicKey65: hexToBytes(saved.hardwarePasskey.pubHex),
+              rpId: saved.hardwarePasskey.rpId || window.location.hostname,
+              rpIdHash: saved.hardwarePasskey.rpIdHashHex
+                ? hexToBytes(saved.hardwarePasskey.rpIdHashHex)
+                : new Uint8Array(32),
+              origin: saved.hardwarePasskey.origin || window.location.origin,
+              requireUv: Boolean(saved.hardwarePasskey.requireUv),
               mode: "hardware",
             }
           : null,
@@ -356,6 +380,10 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
             ? {
                 keyIdHex: bytesToHex(session.passkey.keyId),
                 pubHex: bytesToHex(session.passkey.publicKey65),
+                rpId: session.passkey.rpId,
+                rpIdHashHex: bytesToHex(session.passkey.rpIdHash),
+                origin: session.passkey.origin,
+                requireUv: session.passkey.requireUv,
               }
             : null,
         delegate: session.delegate
@@ -589,14 +617,24 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       const pk = preferHardware
         ? await createBrowserPasskey()
-        : await createSoftwarePasskey("quasar-browser-op");
+        : await createSoftwarePasskey(
+            "quasar-browser-op",
+            window.location.hostname,
+            window.location.origin,
+            true
+          );
 
       setBusyStep(
-        "Registering secp256r1 Passkey on Stellar Testnet via ML-DSA-65 Guardian..."
+        "Registering RP-ID & origin-bound secp256r1 Passkey on Stellar Testnet via ML-DSA-65 Guardian..."
       );
       const res = await session.client.setPasskey(
         pk.keyId,
-        pk.publicKey65,
+        {
+          publicKey65: pk.publicKey65,
+          rpIdHash: pk.rpIdHash,
+          origin: pk.origin,
+          requireUv: pk.requireUv,
+        },
         session.feePayer,
         [{ kind: "guardian", secretKey: session.guardian.secretKey }]
       );
@@ -1019,6 +1057,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           verifyMs: body.receipt.verifyMs,
           escrowMode: body.receipt.mode || "onchain",
           escrowVerifiedOnChain: Boolean(body.receipt.escrowVerifiedOnChain),
+          replayStore: body.receipt.replayStore || "isolate-memory",
           quantumPosture:
             body.data?.quantumAudit?.posture || "POST_QUANTUM_READY",
           testnetLedger: body.data?.stellarTestnet?.sequence ?? null,
@@ -1135,6 +1174,278 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }
 
+  async function runPromptInjectionSuiteOnChain(): Promise<AttackVectorResult[]> {
+    if (!session) throw new Error("Deploy a live Testnet vault first.");
+    setLastError(null);
+    const results: AttackVectorResult[] = [];
+    const agentSigner = [{ kind: "agent" as const, keypair: session.agent }];
+
+    try {
+      // Vector 1: Phishing via unallowlisted CAP-0084 W... muxed contract
+      setBusyStep(
+        "[1/3] Attack Vector 1: Testing unallowlisted W... phishing destination...",
+        "attack-suite"
+      );
+      const randomBytes32 = globalThis.crypto.getRandomValues(new Uint8Array(32));
+      const rogueContractId = StrKey.encodeContract(Buffer.from(randomBytes32));
+      const phishingW = encodeMuxedContract(rogueContractId, 666n);
+      let v1Hash: string | null = null;
+      try {
+        const res = await session.client.transferFromAccount(
+          session.xlmSac,
+          phishingW,
+          1_000_000n,
+          session.feePayer,
+          agentSigner
+        );
+        v1Hash = res.hash;
+      } catch (err) {
+        results.push({
+          id: "w-phishing",
+          label: "Vector 1 · Unallowlisted W… Phishing",
+          attackSummary: `Agent pays 0.1 XLM to ${phishingW.slice(0, 12)}… (Invoice #666 on attacker contract)`,
+          expectedGuard: "RecipientNotAllowed (#11)",
+          blocked: true,
+          rpcDetail: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+        });
+      }
+      if (v1Hash) {
+        const msg = `SECURITY FAILURE: Vector 1 unexpectedly succeeded: ${v1Hash}`;
+        setLastError(msg);
+        throw new Error(msg);
+      }
+
+      // Vector 2: Over-cap drain against an allowlisted recipient
+      setBusyStep(
+        "[2/3] Attack Vector 2: Testing 25 XLM over-cap drain to allowlisted payee...",
+        "attack-suite"
+      );
+      let v2Hash: string | null = null;
+      try {
+        const res = await session.client.transferFromAccount(
+          session.xlmSac,
+          session.payee.publicKey(),
+          250_000_000n, // 25 XLM > 10 XLM max_per_tx
+          session.feePayer,
+          agentSigner
+        );
+        v2Hash = res.hash;
+      } catch (err) {
+        results.push({
+          id: "over-cap",
+          label: "Vector 2 · Over-Cap Treasury Drain",
+          attackSummary: "Agent sends 25.0 XLM to allowlisted payee (exceeds 10 XLM per-tx cap)",
+          expectedGuard: "LimitExceeded (#10) / UsdLimitExceeded (#22)",
+          blocked: true,
+          rpcDetail: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+        });
+      }
+      if (v2Hash) {
+        const msg = `SECURITY FAILURE: Vector 2 unexpectedly succeeded: ${v2Hash}`;
+        setLastError(msg);
+        throw new Error(msg);
+      }
+
+      // Vector 3: SAC approve() privilege escape
+      setBusyStep(
+        "[3/3] Attack Vector 3: Testing SAC approve() allowance-hijack escape...",
+        "attack-suite"
+      );
+      const attacker = Keypair.random();
+      let v3Hash: string | null = null;
+      try {
+        const res = await session.client.invoke(
+          session.xlmSac,
+          "approve",
+          [
+            nativeToScVal(session.accountContractId, { type: "address" }),
+            nativeToScVal(attacker.publicKey(), { type: "address" }),
+            nativeToScVal(500_000_000n, { type: "i128" }),
+            nativeToScVal(99999999, { type: "u32" }),
+          ],
+          session.feePayer,
+          agentSigner
+        );
+        v3Hash = res.hash;
+      } catch (err) {
+        results.push({
+          id: "sac-approve",
+          label: "Vector 3 · Token approve() Escape",
+          attackSummary: "Agent calls XLM SAC approve(vault, attacker, 50 XLM) to bypass transfer cap",
+          expectedGuard: "AgentContextNotAllowed (#12)",
+          blocked: true,
+          rpcDetail: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+        });
+      }
+      if (v3Hash) {
+        const msg = `SECURITY FAILURE: Vector 3 unexpectedly succeeded: ${v3Hash}`;
+        setLastError(msg);
+        throw new Error(msg);
+      }
+
+      setMissions((m) => ({ ...m, firewallOrKillSwitchTested: true }));
+      pushNotice({
+        tone: "success",
+        title: "3/3 Prompt-Injection Vectors Blocked On-Chain",
+        detail: "W… phishing, 25 XLM over-cap drain & SAC approve() escape all rejected by Soroban RPC.",
+      });
+      return results;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function applyTreasuryPresetOnChain(
+    presetId: TreasuryPresetId
+  ): Promise<string> {
+    if (!session) throw new Error("Deploy a live Testnet vault first.");
+    setLastError(null);
+    const presets: Record<
+      TreasuryPresetId,
+      {
+        name: string;
+        opMaxTx: bigint;
+        opMaxWin: bigint;
+        opUsd7: bigint;
+        agUsd7: bigint;
+      }
+    > = {
+      "startup-ai": {
+        name: "Startup AI Engineering ($50 Op / $5 Agent)",
+        opMaxTx: 50_000_000n,
+        opMaxWin: 150_000_000n,
+        opUsd7: 500_000_000n, // $50.00
+        agUsd7: 50_000_000n, // $5.00
+      },
+      "b2b-clearing": {
+        name: "B2B W… Clearinghouse ($100 Op / $20 Agent)",
+        opMaxTx: 100_000_000n,
+        opMaxWin: 300_000_000n,
+        opUsd7: 1_000_000_000n, // $100.00
+        agUsd7: 200_000_000n, // $20.00
+      },
+      "dao-cold-hot": {
+        name: "DAO Quantum Cold-Hot ($10 Op / $2 Agent)",
+        opMaxTx: 20_000_000n,
+        opMaxWin: 50_000_000n,
+        opUsd7: 100_000_000n, // $10.00
+        agUsd7: 20_000_000n, // $2.00
+      },
+    };
+    const p = presets[presetId];
+    const gSigner = [
+      { kind: "guardian" as const, secretKey: session.guardian.secretKey },
+    ];
+    try {
+      setBusyStep(
+        `Applying "${p.name}": binding live Reflector SEP-40 oracle (ML-DSA-65)...`,
+        `preset-${presetId}`
+      );
+      if (!vaultOnChainState?.oracle) {
+        const oTx = await session.client.setOracle(
+          session.xlmSac,
+          {
+            oracle: REFLECTOR_TESTNET_ORACLE,
+            asset: { kind: "other", symbol: "XLM" },
+            tokenDecimals: 7,
+            oracleDecimals: 14,
+            maxAgeSecs: 3600n,
+          },
+          session.feePayer,
+          gSigner
+        );
+        recordTx("Bind Reflector SEP-40 Oracle (ML-DSA-65)", oTx.hash, oTx.sponsoredBy);
+      }
+
+      setBusyStep(`Updating Operator XLM & USD caps for "${p.name}"...`);
+      const limTx = await session.client.setOperatorLimit(
+        session.xlmSac,
+        {
+          maxPerTx: p.opMaxTx,
+          maxPerWindow: p.opMaxWin,
+          windowSecs: 3600n,
+        },
+        session.feePayer,
+        gSigner
+      );
+      recordTx(`Preset Operator Limit: ${p.name}`, limTx.hash, limTx.sponsoredBy);
+
+      const usdTx = await session.client.setOperatorUsdCap(
+        session.xlmSac,
+        p.opUsd7,
+        session.feePayer,
+        gSigner
+      );
+      recordTx(`Preset Operator USD Cap ($${Number(p.opUsd7) / 1e7})`, usdTx.hash, usdTx.sponsoredBy);
+
+      if (session.agentGranted) {
+        const agUsdTx = await session.client.setAgentUsdCap(
+          session.agent.rawPublicKey(),
+          p.agUsd7,
+          session.feePayer,
+          gSigner
+        );
+        recordTx(`Preset Agent USD Cap ($${Number(p.agUsd7) / 1e7})`, agUsdTx.hash, agUsdTx.sponsoredBy);
+      }
+
+      await refreshBalance();
+      return usdTx.hash;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(msg);
+      throw err;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function freezeVaultOnChain(): Promise<string> {
+    if (!session) throw new Error("Deploy a live Testnet vault first.");
+    setLastError(null);
+    try {
+      setBusyStep(
+        "Triggering Emergency Circuit Breaker (Operator freeze()) on Stellar Testnet...",
+        "vault-freeze"
+      );
+      const tx = await session.client.freeze(session.feePayer, [
+        { kind: "operator", keypair: session.operator },
+      ]);
+      recordTx("Operator Emergency Freeze (freeze)", tx.hash, tx.sponsoredBy);
+      setMissions((m) => ({ ...m, firewallOrKillSwitchTested: true }));
+      await refreshBalance();
+      return tx.hash;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(msg);
+      throw err;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function unfreezeVaultOnChain(): Promise<string> {
+    if (!session) throw new Error("Deploy a live Testnet vault first.");
+    setLastError(null);
+    try {
+      setBusyStep(
+        "Restoring Vault via Post-Quantum ML-DSA-65 Guardian (unfreeze())...",
+        "vault-unfreeze"
+      );
+      const tx = await session.client.unfreeze(session.feePayer, [
+        { kind: "guardian", secretKey: session.guardian.secretKey },
+      ]);
+      recordTx("ML-DSA-65 Guardian Unfreeze (unfreeze)", tx.hash, tx.sponsoredBy);
+      await refreshBalance();
+      return tx.hash;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(msg);
+      throw err;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
   async function toggleKillSwitchOnChain(): Promise<string> {
     if (!session) throw new Error("Deploy a live Testnet vault first.");
     setLastError(null);
@@ -1228,6 +1539,10 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         markHttp402MissionComplete,
         closeLiveChannelOnChain,
         testRogueFirewallOnChain,
+        runPromptInjectionSuiteOnChain,
+        applyTreasuryPresetOnChain,
+        freezeVaultOnChain,
+        unfreezeVaultOnChain,
         toggleKillSwitchOnChain,
       }}
     >

@@ -1,36 +1,42 @@
 {
   "network": "testnet",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "deployedAt": "2026-12-15T14:16:46.098Z",
+  "deployedAt": "2026-12-26T05:16:03.966Z",
   "wasmHashes": {
-    "quasarAccount": "78e3aa78b330fe6394645fa883ac28e60b1a550fb3a1ae4a3ac8decfdaab348a",
+    "quasarAccount": "e0db7eb29c53b21fdc2fec66d470156a29b49eeda77de1fe40f7e3691a7d3f9e",
     "quasarChannel": "0b15c9f45602ce6af6aa43f6d103a150e6e8bb8cedc53d077f9e6bb291a4fc69"
   },
   "contracts": {
-    "quasarAccount": "CA6M4IF6LNT3JRR2OX3LMWUPLCRESGX53VRMBAG5DU4OM2LGGHKBSZMY",
-    "quasarChannel": "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R",
-    "vendorContract": "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B",
-    "xlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    "quasarAccount": "CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD",
+    "quasarChannel": "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
+    "vendorContract": "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD",
+    "xlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "reflectorOracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63"
   },
   "muxedExample": {
-    "invoice42": "WDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYAAAAAAAAAAAFJRKM",
-    "baseContract": "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B",
+    "invoice42": "WAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7OAAAAAAAAAAAFLQ4Y",
+    "baseContract": "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD",
     "virtualId": "42",
-    "reconciledLedger": 6264105,
+    "reconciledLedger": 6447695,
     "reconciledAmountStroops": "5000000"
   },
   "transactions": {
-    "fundTreasury": "0f293db18c09846187694cef3e430fac2e994ed01b9214d1a80957b35237f3d7",
-    "setChannelMlDsa65": "5f82881613a9366c5eaec093ff989a6a140d5bc6eeed095c8907d49ed8c240f6",
-    "setOperatorLimitMlDsa65": "1fd97f330889dc6fcea8cca0e93e4b08b442ee75f11702da39f70062239ad59e",
-    "setPasskeyMlDsa65": "4648ff4a14c7e2c46a32a1ca15ad46c39139f765d00385d077595f87de093ff5",
-    "setDelegateP27MlDsa65": "4cdd0c435839e8247aacccfc61794fed7e88ed0fe52d82ffde0ac5a13a658191",
-    "grantAgentMlDsa65": "e3cb4010edb5272654350aae78a8b0fa5ad2b26cb1fce5dcd7c357f3161e8dc7",
-    "webauthnPasskeyPayment": "f7fa988ab663a2720d037399f15d7d041547762220609ccd5a46015940365368",
-    "protocol27DelegatedPayment": "b43b95c21c8de5a10ddda9d98f54d1d35a38e73d0ad7cbd1bf4231cff3ba8a73",
-    "agentMuxedPayment": "0058788ecb23ea523de0b43443fdeb8d1627488ca7475ac89e609642a7f4f55c",
-    "channelOpen": "0e9d19fe99678c43401b44c7181f5f80d08188ceab784a59eb2aecf6863d9d29",
-    "channelClose": "abf8e605668c295aba37c26330162a37f472ffd7c510c6aa94f9623df5b27417",
-    "operatorKillSwitch": "addb762204bd78b02674494024a12200cb5a2f2a518f0c45b0b909cd595d5535"
+    "fundTreasury": "216aacb692b50a89fcb74f497f0d1866ef54c08d112e9add4e861ef07babc242",
+    "setChannelMlDsa65": "3d3c57bd67d2de2d4ef24b1253bbe3d3cf868f0c66f6bf77cc642aed960303b3",
+    "setOperatorLimitMlDsa65": "c2dd8b5b43337c0dcc6682cb94f91cd3dd28f849b9fdea809c964f5f8e5b660a",
+    "setOracleReflectorSep40MlDsa65": "a7b54a13082ee36f950e82725fefd95b36aa6453c09566abbe7dcdc615ba1004",
+    "setOperatorUsdCapMlDsa65": "9a8b317dd8cbcd1da84ef6f955b1f168870b2bef7fcf5803442b2c772ebe89cb",
+    "setPasskeyRpBoundMlDsa65": "184cda4316e3791994b4a618514880246adfb7cbd76b868a92a1454ed92fc2b3",
+    "setDelegateP27MlDsa65": "37931e3c2f6989c4cb14f6ce3000412af3df3ae751ed5b8075f8ae0d750e8fd9",
+    "grantAgentMlDsa65": "bc6df2b646ab7761fc9ff95996160965ad94d127a442e0d4b5be44fbbe7644bb",
+    "setAgentUsdCapMlDsa65": "02eb785681d2431f6429a1cfa432c2103fd89a8ca658ec6a00c3c9ff1a456334",
+    "webauthnPasskeyPayment": "5ec92dd143884c59075ac96cb7ac4760ea313990b27c05400030255a479788d4",
+    "protocol27DelegatedPayment": "2c5d3eb0e21fc331c87c126f243ab4410b8928b4c73a2567ad4d0ef3f40beb18",
+    "agentMuxedPayment": "9e1d11265467a4b9ee2e17ff0b87e5582228dade620c1ea2c65a2472ea970cac",
+    "channelOpen": "f545bdb6e9f55809698e9f22c3c1f1819be703d69b3eeffe213e81f231f404b6",
+    "channelClose": "c81216db628027393d190230b0869770bdad5b1cf67ea19b33f8237de94ac435",
+    "operatorEmergencyFreeze": "0fc72ea1733d62357541e6098a6ae7af0a16d26d3b65968c1f7377ee29599e4a",
+    "guardianMlDsa65Unfreeze": "4004022b2013c6d00d3ba8e83a1499bfc4fe181ea57c18c90a1baca7c6f8b82d",
+    "operatorKillSwitch": "e411eaee0521438efdf1a872d3d623a51cc2203dcc65df8a74f414297a38a4f9"
   }
 }

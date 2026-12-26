@@ -41,19 +41,120 @@ export interface TxResult {
   sponsoredBy?: string;
 }
 
+export interface PasskeyRecordInput {
+  publicKey65: Uint8Array;
+  rpIdHash: Uint8Array;
+  origin: string;
+  requireUv: boolean;
+}
+
+export type OracleAssetInput =
+  | { kind: "stellar"; address: string }
+  | { kind: "other"; symbol: string };
+
+export interface OracleConfigInput {
+  oracle: string;
+  asset: OracleAssetInput;
+  tokenDecimals: number;
+  oracleDecimals: number;
+  maxAgeSecs: bigint;
+}
+
+/** Live Reflector CEX/DEX SEP-40 price oracle on Stellar Testnet. */
+export const REFLECTOR_TESTNET_ORACLE =
+  "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+
+export function passkeyRecordToScVal(r: PasskeyRecordInput): xdr.ScVal {
+  // Keys MUST be sorted alphabetically for Soroban ScMap
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("origin"),
+      val: xdr.ScVal.scvBytes(Buffer.from(new TextEncoder().encode(r.origin))),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("public_key"),
+      val: xdr.ScVal.scvBytes(Buffer.from(r.publicKey65)),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("require_uv"),
+      val: xdr.ScVal.scvBool(r.requireUv),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("rp_id_hash"),
+      val: xdr.ScVal.scvBytes(Buffer.from(r.rpIdHash)),
+    }),
+  ]);
+}
+
+export function oracleAssetToScVal(a: OracleAssetInput): xdr.ScVal {
+  if (a.kind === "stellar") {
+    return xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol("Stellar"),
+      nativeToScVal(a.address, { type: "address" }),
+    ]);
+  }
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol("Other"),
+    xdr.ScVal.scvSymbol(a.symbol),
+  ]);
+}
+
+export function oracleConfigToScVal(c: OracleConfigInput): xdr.ScVal {
+  // Keys MUST be sorted alphabetically for Soroban ScMap
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("asset"),
+      val: oracleAssetToScVal(c.asset),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("max_age_secs"),
+      val: nativeToScVal(c.maxAgeSecs, { type: "u64" }),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("oracle"),
+      val: nativeToScVal(c.oracle, { type: "address" }),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("oracle_decimals"),
+      val: nativeToScVal(c.oracleDecimals, { type: "u32" }),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("token_decimals"),
+      val: nativeToScVal(c.tokenDecimals, { type: "u32" }),
+    }),
+  ]);
+}
+
 export interface OnChainVaultState {
   accountContractId: string;
   tokenContractId: string;
   balanceStroops: bigint;
   guardianBytes: number;
   guardianSha256Hex: string;
+  isFrozen: boolean;
   channelContractId: string | null;
+  oracle: {
+    oracle: string;
+    tokenDecimals: number;
+    oracleDecimals: number;
+    maxAgeSecs: bigint;
+  } | null;
   operatorLimit: {
     maxPerTx: bigint;
     maxPerWindow: bigint;
     windowSecs: bigint;
   } | null;
   operatorWindow: {
+    start: bigint;
+    spent: bigint;
+  };
+  operatorUsdCap: bigint | null;
+  operatorUsdWindow: {
+    start: bigint;
+    spent: bigint;
+  };
+  agentUsdCap?: bigint | null;
+  agentUsdWindow?: {
     start: bigint;
     spent: bigint;
   };
@@ -343,23 +444,40 @@ export class QuasarClient {
     agentPublicKey32?: Uint8Array
   ): Promise<OnChainVaultState> {
     const tokenArg = [nativeToScVal(tokenContractId, { type: "address" })];
+    const agentArg = agentPublicKey32
+      ? [xdr.ScVal.scvBytes(Buffer.from(agentPublicKey32))]
+      : null;
     const [
       balanceStroops,
       rawGuardian,
+      rawFrozen,
       rawChannel,
+      rawOracle,
       rawOpLimit,
       rawOpWindow,
+      rawOpUsdCap,
+      rawOpUsdWin,
       rawAgent,
+      rawAgentUsdCap,
+      rawAgentUsdWin,
     ] = await Promise.all([
       this.getBalance(tokenContractId, this.accountContractId),
       this.simulateRead(this.accountContractId, "guardian"),
+      this.simulateRead(this.accountContractId, "is_frozen"),
       this.simulateRead(this.accountContractId, "channel"),
+      this.simulateRead(this.accountContractId, "oracle", tokenArg),
       this.simulateRead(this.accountContractId, "operator_limit", tokenArg),
       this.simulateRead(this.accountContractId, "operator_window", tokenArg),
-      agentPublicKey32
-        ? this.simulateRead(this.accountContractId, "agent", [
-            xdr.ScVal.scvBytes(Buffer.from(agentPublicKey32)),
-          ])
+      this.simulateRead(this.accountContractId, "operator_usd_cap", tokenArg),
+      this.simulateRead(this.accountContractId, "operator_usd_window", tokenArg),
+      agentArg
+        ? this.simulateRead(this.accountContractId, "agent", agentArg)
+        : Promise.resolve(undefined),
+      agentArg
+        ? this.simulateRead(this.accountContractId, "agent_usd_cap", agentArg)
+        : Promise.resolve(undefined),
+      agentArg
+        ? this.simulateRead(this.accountContractId, "agent_usd_window", agentArg)
         : Promise.resolve(undefined),
     ]);
 
@@ -379,6 +497,18 @@ export class QuasarClient {
     const opWinObj = (rawOpWindow as
       | { start: bigint; spent: bigint }
       | undefined) ?? { start: 0n, spent: 0n };
+    const opUsdWinObj = (rawOpUsdWin as
+      | { start: bigint; spent: bigint }
+      | undefined) ?? { start: 0n, spent: 0n };
+    const oracleObj = rawOracle as
+      | {
+          oracle: string;
+          token_decimals: number;
+          oracle_decimals: number;
+          max_age_secs: bigint;
+        }
+      | null
+      | undefined;
 
     let agentSession: OnChainVaultState["agentSession"] = undefined;
     if (agentPublicKey32) {
@@ -415,13 +545,26 @@ export class QuasarClient {
       }
     }
 
+    const agentUsdWinObj = rawAgentUsdWin as
+      | { start: bigint; spent: bigint }
+      | undefined;
+
     return {
       accountContractId: this.accountContractId,
       tokenContractId,
       balanceStroops,
       guardianBytes: guardianBuf.length,
       guardianSha256Hex,
+      isFrozen: Boolean(rawFrozen),
       channelContractId: rawChannel ? String(rawChannel) : null,
+      oracle: oracleObj
+        ? {
+            oracle: String(oracleObj.oracle),
+            tokenDecimals: Number(oracleObj.token_decimals),
+            oracleDecimals: Number(oracleObj.oracle_decimals),
+            maxAgeSecs: BigInt(oracleObj.max_age_secs),
+          }
+        : null,
       operatorLimit: opLimObj
         ? {
             maxPerTx: BigInt(opLimObj.max_per_tx),
@@ -433,6 +576,25 @@ export class QuasarClient {
         start: BigInt(opWinObj.start ?? 0n),
         spent: BigInt(opWinObj.spent ?? 0n),
       },
+      operatorUsdCap:
+        rawOpUsdCap !== undefined && rawOpUsdCap !== null
+          ? BigInt(rawOpUsdCap as bigint | number | string)
+          : null,
+      operatorUsdWindow: {
+        start: BigInt(opUsdWinObj.start ?? 0n),
+        spent: BigInt(opUsdWinObj.spent ?? 0n),
+      },
+      agentUsdCap: agentPublicKey32
+        ? rawAgentUsdCap !== undefined && rawAgentUsdCap !== null
+          ? BigInt(rawAgentUsdCap as bigint | number | string)
+          : null
+        : undefined,
+      agentUsdWindow: agentUsdWinObj
+        ? {
+            start: BigInt(agentUsdWinObj.start ?? 0n),
+            spent: BigInt(agentUsdWinObj.spent ?? 0n),
+          }
+        : undefined,
       agentSession,
     };
   }
@@ -588,17 +750,95 @@ export class QuasarClient {
 
   async setPasskey(
     keyId: Uint8Array,
-    publicKey65: Uint8Array | null,
+    record: PasskeyRecordInput | null,
     feePayer: Keypair,
     guardianSigners: QuasarSignerInput[]
   ): Promise<TxResult> {
-    const pkVal = publicKey65
-      ? xdr.ScVal.scvBytes(Buffer.from(publicKey65))
-      : xdr.ScVal.scvVoid();
+    const recVal = record ? passkeyRecordToScVal(record) : xdr.ScVal.scvVoid();
     return this.invoke(
       this.accountContractId,
       "set_passkey",
-      [xdr.ScVal.scvBytes(Buffer.from(keyId)), pkVal],
+      [xdr.ScVal.scvBytes(Buffer.from(keyId)), recVal],
+      feePayer,
+      guardianSigners
+    );
+  }
+
+  async freeze(
+    feePayer: Keypair,
+    signers: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    return this.invoke(
+      this.accountContractId,
+      "freeze",
+      [],
+      feePayer,
+      signers
+    );
+  }
+
+  async unfreeze(
+    feePayer: Keypair,
+    guardianSigners: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    return this.invoke(
+      this.accountContractId,
+      "unfreeze",
+      [],
+      feePayer,
+      guardianSigners
+    );
+  }
+
+  async setOracle(
+    token: string,
+    config: OracleConfigInput | null,
+    feePayer: Keypair,
+    guardianSigners: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    const val = config ? oracleConfigToScVal(config) : xdr.ScVal.scvVoid();
+    return this.invoke(
+      this.accountContractId,
+      "set_oracle",
+      [nativeToScVal(token, { type: "address" }), val],
+      feePayer,
+      guardianSigners
+    );
+  }
+
+  async setOperatorUsdCap(
+    token: string,
+    maxUsd7Dec: bigint | null,
+    feePayer: Keypair,
+    guardianSigners: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    const val =
+      maxUsd7Dec !== null
+        ? nativeToScVal(maxUsd7Dec, { type: "i128" })
+        : xdr.ScVal.scvVoid();
+    return this.invoke(
+      this.accountContractId,
+      "set_operator_usd_cap",
+      [nativeToScVal(token, { type: "address" }), val],
+      feePayer,
+      guardianSigners
+    );
+  }
+
+  async setAgentUsdCap(
+    agentPublicKey32: Uint8Array,
+    maxUsd7Dec: bigint | null,
+    feePayer: Keypair,
+    guardianSigners: QuasarSignerInput[]
+  ): Promise<TxResult> {
+    const val =
+      maxUsd7Dec !== null
+        ? nativeToScVal(maxUsd7Dec, { type: "i128" })
+        : xdr.ScVal.scvVoid();
+    return this.invoke(
+      this.accountContractId,
+      "set_agent_usd_cap",
+      [xdr.ScVal.scvBytes(Buffer.from(agentPublicKey32)), val],
       feePayer,
       guardianSigners
     );

@@ -11,22 +11,23 @@ permissions:
 
 jobs:
   contracts:
-    name: Rust Contracts & Fuzz Tests
+    name: Rust Contracts, Security & Fuzz Tests (65/65)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Install Stellar CLI v30.0.1
         run: |
           curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz \
             | tar -xz -C /usr/local/bin stellar
           stellar --version
-      - name: Run unit, regression & proptest fuzz tests
+      - name: Run all 65 unit, adversarial security & proptest fuzz tests
         run: cargo test --workspace
-      - name: Build Protocol 30 WASM contracts
+      - name: Build optimized Protocol 30 v3 WASM contracts
         run: stellar contract build --optimize
 
   typescript-and-web:
@@ -41,24 +42,7 @@ jobs:
       - run: npm ci
       - name: Typecheck all workspaces (sdk, mcp, web)
         run: npm run typecheck
-      - name: Edge worker security & regression checks (offline)
-        run: npx tsx scripts/verify-mpp.ts --offline
+      - name: Edge worker security, allowlist & KV binding checks (offline)
+        run: npm run test:mpp:offline
       - name: Build production web app
         run: npm run build:web
-
-  live-testnet-smoke:
-    name: Live Stellar Testnet Smoke Tests
-    runs-on: ubuntu-latest
-    needs: typescript-and-web
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-      - name: Verify /api/mpp & /api/sponsor against Testnet RPC
-        run: npm run test:mpp
-      - name: Verify @quasar/mcp self-test against Testnet RPC
-        run: npm run test:mcp

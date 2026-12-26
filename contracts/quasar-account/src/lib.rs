@@ -4,18 +4,15 @@
 //! **post-quantum ML-DSA-65 Guardian key** (CAP-0087, Protocol 30), with two
 //! bounded tiers beneath it:
 //!
-//! | Tier      | Signer                         | May authorize                                        |
-//! |-----------|--------------------------------|------------------------------------------------------|
-//! | Guardian  | ML-DSA-65 (FIPS 204)           | anything                                             |
-//! | Operator  | Ed25519 key or WebAuthn passkey | token transfers within per-token limits, revoke agent |
-//! | Agent     | Ed25519 session key            | payments to allow-listed recipients within its grant  |
-//!
-//! Recipients can be muxed (`M...` / `W...`, CAP-0084) addresses; policies
-//! match on the base address so an agent can pay e.g. invoice `#42` of an
-//! allow-listed provider.
+//! | Tier      | Signer                         | May authorize                                                     |
+//! |-----------|--------------------------------|-------------------------------------------------------------------|
+//! | Guardian  | ML-DSA-65 (FIPS 204)           | anything (including `unfreeze`, policy, key rotation & upgrades)  |
+//! | Operator  | Ed25519, RP-bound Passkey, P27 | token transfers within token + SEP-40 USD caps, `revoke_agent`, `freeze` |
+//! | Agent     | Ed25519 session key            | allow-listed `C...`/`W...` payments & exact-matched channel opens |
 
 #![no_std]
 
+mod oracle;
 mod policy;
 mod storage;
 mod types;
@@ -23,6 +20,8 @@ mod webauthn;
 
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod test_attacks;
 
 pub use types::*;
 
@@ -35,6 +34,12 @@ use soroban_sdk::{
 
 #[contractevent(topics = ["quasar", "guardian_rotated"])]
 pub struct GuardianRotated {}
+
+#[contractevent(topics = ["quasar", "vault_frozen"])]
+pub struct VaultFrozen {}
+
+#[contractevent(topics = ["quasar", "vault_unfrozen"])]
+pub struct VaultUnfrozen {}
 
 #[contractevent(topics = ["quasar", "operator_set"])]
 pub struct OperatorSet {
@@ -61,6 +66,20 @@ pub struct OperatorLimitSet {
     #[topic]
     pub token: Address,
     pub limit: Option<SpendLimit>,
+}
+
+#[contractevent(topics = ["quasar", "oracle_set"])]
+pub struct OracleSet {
+    #[topic]
+    pub token: Address,
+    pub config: Option<OracleConfig>,
+}
+
+#[contractevent(topics = ["quasar", "usd_cap_set"])]
+pub struct UsdCapSet {
+    #[topic]
+    pub token: Address,
+    pub max_usd_per_window: Option<i128>,
 }
 
 #[contractevent(topics = ["quasar", "agent_granted"])]
@@ -116,14 +135,20 @@ impl QuasarAccount {
         DelegateSet { delegate, enabled }.publish(&env);
     }
 
-    /// Registers (or removes, with `None`) a passkey as an Operator-tier signer.
-    pub fn set_passkey(env: Env, key_id: Bytes, public_key: Option<BytesN<65>>) {
+    /// Registers (or removes, with `None`) an RP-ID & origin-bound WebAuthn
+    /// passkey as an Operator-tier signer.
+    pub fn set_passkey(env: Env, key_id: Bytes, record: Option<PasskeyRecord>) {
         env.current_contract_address().require_auth();
         if key_id.is_empty() || key_id.len() > 128 {
             panic_with(&env, QuasarError::InvalidWebAuthn);
         }
-        let enabled = public_key.is_some();
-        storage::set_passkey(&env, &key_id, public_key);
+        if let Some(rec) = &record {
+            if rec.origin.is_empty() || rec.origin.len() > 256 {
+                panic_with(&env, QuasarError::InvalidWebAuthn);
+            }
+        }
+        let enabled = record.is_some();
+        storage::set_passkey(&env, &key_id, record);
         PasskeySet { key_id, enabled }.publish(&env);
     }
 
@@ -138,6 +163,45 @@ impl QuasarAccount {
         }
         storage::set_operator_limit(&env, &token, &limit);
         OperatorLimitSet { token, limit }.publish(&env);
+    }
+
+    /// Binds (or clears) a SEP-40 price oracle for real-time USD cap enforcement.
+    pub fn set_oracle(env: Env, token: Address, config: Option<OracleConfig>) {
+        env.current_contract_address().require_auth();
+        if let Some(c) = &config {
+            if !oracle::config_is_valid(c) {
+                panic_with(&env, QuasarError::InvalidOracleConfig);
+            }
+        }
+        storage::set_oracle(&env, &token, &config);
+        OracleSet { token, config }.publish(&env);
+    }
+
+    /// Sets an optional 7-decimal USD rolling-window cap on Operator transfers
+    /// of `token` (`10_000_000` = `$1.00`). Fails closed if oracle is unset/stale.
+    pub fn set_operator_usd_cap(env: Env, token: Address, max_usd_per_window: Option<i128>) {
+        env.current_contract_address().require_auth();
+        if let Some(cap) = max_usd_per_window {
+            if cap <= 0 {
+                panic_with(&env, QuasarError::InvalidLimit);
+            }
+        }
+        storage::set_operator_usd_cap(&env, &token, max_usd_per_window);
+        UsdCapSet { token, max_usd_per_window }.publish(&env);
+    }
+
+    /// Sets an optional 7-decimal USD rolling-window cap on an Agent session.
+    pub fn set_agent_usd_cap(env: Env, public_key: BytesN<32>, max_usd_per_window: Option<i128>) {
+        env.current_contract_address().require_auth();
+        if storage::agent(&env, &public_key).is_none() {
+            panic_with(&env, QuasarError::UnknownAgent);
+        }
+        if let Some(cap) = max_usd_per_window {
+            if cap <= 0 {
+                panic_with(&env, QuasarError::InvalidLimit);
+            }
+        }
+        storage::set_agent_usd_cap(&env, &public_key, max_usd_per_window);
     }
 
     /// Delegates a bounded budget to an agent session key.
@@ -165,6 +229,22 @@ impl QuasarAccount {
         AgentRevoked { public_key }.publish(&env);
     }
 
+    /// Emergency circuit breaker. Callable by either an Operator or the
+    /// ML-DSA-65 Guardian; freezes all Operator & Agent operations until
+    /// unfrozen by the post-quantum Guardian.
+    pub fn freeze(env: Env) {
+        env.current_contract_address().require_auth();
+        storage::set_frozen(&env, true);
+        VaultFrozen {}.publish(&env);
+    }
+
+    /// Restores normal Operator & Agent operations (ML-DSA-65 Guardian only).
+    pub fn unfreeze(env: Env) {
+        env.current_contract_address().require_auth();
+        storage::set_frozen(&env, false);
+        VaultUnfrozen {}.publish(&env);
+    }
+
     /// Registers the trusted payment-channel contract agents may fund.
     pub fn set_channel(env: Env, channel: Option<Address>) {
         env.current_contract_address().require_auth();
@@ -184,6 +264,10 @@ impl QuasarAccount {
         storage::guardian(&env)
     }
 
+    pub fn is_frozen(env: Env) -> bool {
+        storage::is_frozen(&env)
+    }
+
     pub fn is_operator(env: Env, public_key: BytesN<32>) -> bool {
         storage::is_operator(&env, &public_key)
     }
@@ -192,7 +276,7 @@ impl QuasarAccount {
         storage::is_delegate(&env, &delegate)
     }
 
-    pub fn passkey(env: Env, key_id: Bytes) -> Option<BytesN<65>> {
+    pub fn passkey(env: Env, key_id: Bytes) -> Option<PasskeyRecord> {
         storage::passkey(&env, &key_id)
     }
 
@@ -204,8 +288,28 @@ impl QuasarAccount {
         storage::operator_window(&env, &token)
     }
 
+    pub fn operator_usd_cap(env: Env, token: Address) -> Option<i128> {
+        storage::operator_usd_cap(&env, &token)
+    }
+
+    pub fn operator_usd_window(env: Env, token: Address) -> SpendWindow {
+        storage::operator_usd_window(&env, &token)
+    }
+
     pub fn agent(env: Env, public_key: BytesN<32>) -> Option<AgentSession> {
         storage::agent(&env, &public_key)
+    }
+
+    pub fn agent_usd_cap(env: Env, public_key: BytesN<32>) -> Option<i128> {
+        storage::agent_usd_cap(&env, &public_key)
+    }
+
+    pub fn agent_usd_window(env: Env, public_key: BytesN<32>) -> SpendWindow {
+        storage::agent_usd_window(&env, &public_key)
+    }
+
+    pub fn oracle(env: Env, token: Address) -> Option<OracleConfig> {
+        storage::oracle(&env, &token)
     }
 
     pub fn channel(env: Env) -> Option<Address> {

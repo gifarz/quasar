@@ -23,7 +23,7 @@ import {
 const EXPLORER = "https://stellar.expert/explorer/testnet";
 const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
 const REFERENCE_VAULT =
-  "CA6M4IF6LNT3JRR2OX3LMWUPLCRESGX53VRMBAG5DU4OM2LGGHKBSZMY";
+  "CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD";
 
 export interface DeploymentManifest {
   network: string;
@@ -38,6 +38,7 @@ export interface DeploymentManifest {
     quasarChannel: string;
     vendorContract: string;
     xlmSac: string;
+    reflectorOracle?: string;
   };
   muxedExample: {
     invoice42: string;
@@ -150,7 +151,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
             QUASAR_CHANNEL_ID:
               session?.channelContractId ||
               deployment?.contracts.quasarChannel ||
-              "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R",
+              "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
             QUASAR_AGENT_SECRET: "S...SCOPED_SESSION_KEY_ONLY",
             QUASAR_SPONSOR_URL: "https://usequasar.pages.dev/api/sponsor",
             QUASAR_MPP_URL: "https://usequasar.pages.dev/api/mpp",
@@ -330,6 +331,28 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
               </div>
 
               <div className="kv">
+                <span className="kv-label">Emergency Circuit Breaker</span>
+                <span className={`badge ${inspectedState.isFrozen ? "red" : "green"}`}>
+                  {inspectedState.isFrozen ? "FROZEN (GUARDIAN UNFREEZE ONLY)" : "ACTIVE"}
+                </span>
+              </div>
+
+              <div className="kv">
+                <span className="kv-label">SEP-40 Oracle &amp; USD Guard</span>
+                <span className="mono">
+                  {inspectedState.oracle
+                    ? `${shortId(inspectedState.oracle.oracle)} · $${(
+                        Number(inspectedState.operatorUsdWindow.spent) / 1e7
+                      ).toFixed(4)} / $${
+                        inspectedState.operatorUsdCap !== null
+                          ? (Number(inspectedState.operatorUsdCap) / 1e7).toFixed(2)
+                          : "∞"
+                      }`
+                    : "Not configured"}
+                </span>
+              </div>
+
+              <div className="kv">
                 <span className="kv-label">
                   Operator Tier Policy & Rolling Spend
                 </span>
@@ -436,7 +459,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
               <span className="badge">
                 {deployment
                   ? `${Object.keys(deployment.transactions).length} Proofs`
-                  : "12 Proofs"}
+                  : "17 Proofs"}
               </span>
             </div>
 
@@ -516,16 +539,19 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
             </div>
             <span className="badge">Apache 2.0</span>
           </div>
-          <div className="codebox">{`# 1. Run all 15 Soroban unit, security regression & 304-case proptest fuzz tests
+          <div className="codebox">{`# 0. Read-only verification of all submitted contracts, WASM hashes, SEP-40 state & 17 Testnet txs
+npm install && npm run verify:proofs
+
+# 1. Run all 65 Soroban unit, adversarial security & proptest fuzz tests
 cargo test --workspace
 
 # 2. Build optimized Protocol 30 WASM binaries
 stellar contract build --optimize
 
-# 3. Verify HTTP 402 on-chain RPC escrow check, Fee-Bump relayer & MCP server
-npm install && npm run test:mpp && npm run test:mcp
+# 3. Verify HTTP 402 RPC escrow + KV binding, Fee-Bump relayer & repo-local MCP server
+npm run typecheck && npm run test:mpp && npm run test:mcp
 
-# 4. Deploy fresh contracts and run all 12 live Testnet proofs
+# 4. Deploy fresh v3 contracts and run all 17 live Testnet proofs
 npm run demo
 
 # 5. Launch web app + local HTTP 402 MPP & gasless sponsor server

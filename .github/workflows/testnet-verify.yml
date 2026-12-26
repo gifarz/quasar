@@ -1,0 +1,29 @@
+name: Testnet Verify
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 */12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-testnet-proofs:
+    name: Live Stellar Testnet Proofs, RPC Escrow & MCP Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Read-only verification of v3 contracts, WASM hashes, SEP-40 state & 17 txs
+        run: npm run verify:proofs
+      - name: Verify /api/mpp RPC escrow & /api/sponsor Fee-Bump relayer
+        run: npm run test:mpp
+      - name: Verify repo-local MCP server (packages/mcp) against Testnet RPC
+        run: npm run test:mcp

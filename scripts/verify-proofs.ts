@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Contract, StrKey, rpc } from "@stellar/stellar-sdk";
+import { QuasarClient } from "../packages/sdk/src/index.js";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -20,6 +21,7 @@ interface Manifest {
     quasarChannel: string;
     vendorContract: string;
     xlmSac: string;
+    reflectorOracle?: string;
   };
   muxedExample: {
     invoice42: string;
@@ -96,7 +98,7 @@ async function main() {
     ["quasarChannel", m.contracts.quasarChannel, m.wasmHashes.quasarChannel],
     ["vendorContract", m.contracts.vendorContract, null],
   ];
-  console.log("\n[1/3] Deployed Contracts & WASM Hashes");
+  console.log("\n[1/4] Deployed Contracts & WASM Hashes");
   for (const [label, id, expectedHash] of contractChecks) {
     try {
       const actualHash = await fetchContractWasmHash(server, id);
@@ -113,8 +115,35 @@ async function main() {
     }
   }
 
-  // 2. Verify CAP-0084 W... invoice StrKey round-trip
-  console.log("\n[2/3] CAP-0084 Muxed Invoice Example");
+  // 2. Verify live v3 on-chain vault state (ML-DSA-65 guardian, SEP-40 Reflector oracle, unfrozen)
+  console.log("\n[2/4] Live On-Chain Vault State (v3)");
+  try {
+    const client = new QuasarClient({
+      rpcUrl: m.rpcUrl || RPC_URL,
+      accountContractId: m.contracts.quasarAccount,
+      channelContractId: m.contracts.quasarChannel,
+    });
+    const state = await client.inspectVaultState(m.contracts.xlmSac);
+    if (state.guardianBytes !== 1952) {
+      throw new Error(`Expected 1952-byte ML-DSA-65 guardian, got ${state.guardianBytes}`);
+    }
+    if (state.isFrozen) {
+      throw new Error("Vault is unexpectedly frozen");
+    }
+    if (m.contracts.reflectorOracle && state.oracle?.oracle !== m.contracts.reflectorOracle) {
+      throw new Error(`Expected SEP-40 oracle ${m.contracts.reflectorOracle}, got ${state.oracle?.oracle ?? "null"}`);
+    }
+    console.log(
+      `  PASS  ML-DSA-65 guardian=${state.guardianBytes}B, frozen=${state.isFrozen}, oracle=${state.oracle ? state.oracle.oracle.slice(0, 12) + "..." : "none"}, opUsdSpent=$${(Number(state.operatorUsdWindow.spent) / 1e7).toFixed(4)}`
+    );
+    passed++;
+  } catch (e) {
+    console.log(`  FAIL  vaultState: ${e instanceof Error ? e.message : String(e)}`);
+    failed++;
+  }
+
+  // 3. Verify CAP-0084 W... invoice StrKey round-trip
+  console.log("\n[3/4] CAP-0084 Muxed Invoice Example");
   try {
     const raw = StrKey.decodeMuxedContract(m.muxedExample.invoice42);
     const decodedBase = StrKey.encodeContract(raw.subarray(0, 32));
@@ -133,9 +162,9 @@ async function main() {
     failed++;
   }
 
-  // 3. Verify all transaction hashes on Horizon Testnet
+  // 4. Verify all transaction hashes on Horizon Testnet
   const txEntries = Object.entries(m.transactions);
-  console.log(`\n[3/3] Submitted Transactions (${txEntries.length} total)`);
+  console.log(`\n[4/4] Submitted Transactions (${txEntries.length} total)`);
   for (const [name, hash] of txEntries) {
     try {
       const res = await fetch(`${HORIZON}/transactions/${hash}`);

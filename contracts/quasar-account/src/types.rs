@@ -1,4 +1,4 @@
-use soroban_sdk::{contracterror, contracttype, Address, Bytes, BytesN, Vec};
+use soroban_sdk::{contracterror, contracttype, Address, Bytes, BytesN, Symbol, Vec};
 
 /// ML-DSA-65 (FIPS 204, security category 3) encoded verifying key length.
 pub const ML_DSA_65_PK_LEN: u32 = 1952;
@@ -35,6 +35,11 @@ pub enum QuasarError {
     InvalidGrant = 16,
     InvalidLimit = 17,
     UnknownDelegate = 18,
+    VaultFrozen = 19,
+    OraclePriceUnavailable = 20,
+    OraclePriceStale = 21,
+    UsdLimitExceeded = 22,
+    InvalidOracleConfig = 23,
 }
 
 /// Ed25519 signature produced by an Operator or Agent key.
@@ -53,6 +58,19 @@ pub struct WebAuthnSignature {
     pub authenticator_data: Bytes,
     pub client_data_json: Bytes,
     pub signature: BytesN<64>,
+}
+
+/// Stored WebAuthn passkey bound to a specific RP ID hash and origin.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PasskeyRecord {
+    pub public_key: BytesN<65>,
+    /// `SHA-256(rp_id)` verified against `authenticatorData[0..32]`.
+    pub rp_id_hash: BytesN<32>,
+    /// Exact expected `"origin"` string verified inside `clientDataJSON`.
+    pub origin: Bytes,
+    /// When true, enforces User Verified (`UV = 0x04`) in addition to `UP`.
+    pub require_uv: bool,
 }
 
 /// One signer's contribution to an authorization. `__check_auth` receives a
@@ -85,6 +103,25 @@ pub struct SpendLimit {
 pub struct SpendWindow {
     pub start: u64,
     pub spent: i128,
+}
+
+/// SEP-40 oracle asset identifier (Reflector / Pyth compatible).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OracleAsset {
+    Stellar(Address),
+    Other(Symbol),
+}
+
+/// Per-token SEP-40 price oracle binding for real-time USD policy enforcement.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OracleConfig {
+    pub oracle: Address,
+    pub asset: OracleAsset,
+    pub token_decimals: u32,
+    pub oracle_decimals: u32,
+    pub max_age_secs: u64,
 }
 
 /// Parameters the Guardian supplies when delegating a budget to an agent.

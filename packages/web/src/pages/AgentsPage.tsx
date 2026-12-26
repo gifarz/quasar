@@ -17,7 +17,11 @@ import {
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
 import { LiveVaultBar } from "../components/LiveVaultBar";
-import { MppCallTrace, useSandbox } from "../context/SandboxContext";
+import {
+  AttackVectorResult,
+  MppCallTrace,
+  useSandbox,
+} from "../context/SandboxContext";
 import { DeploymentManifest } from "./ProofsPage";
 import { signChannelCommitment } from "../../../../packages/sdk/src/index";
 
@@ -52,15 +56,17 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     buyMppApiBatch,
     closeLiveChannelOnChain,
     testRogueFirewallOnChain,
+    runPromptInjectionSuiteOnChain,
     toggleKillSwitchOnChain,
   } = useSandbox();
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [attackResults, setAttackResults] = useState<AttackVectorResult[]>([]);
 
   const [demoAgent] = useState(() => Keypair.random());
   const defaultVaultTarget =
     session?.accountContractId ||
     deployment?.contracts.quasarAccount ||
-    "CA6M4IF6LNT3JRR2OX3LMWUPLCRESGX53VRMBAG5DU4OM2LGGHKBSZMY";
+    "CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD";
 
   const [scanTarget, setScanTarget] = useState<string>(defaultVaultTarget);
   const [wireTrace, setWireTrace] = useState<WireInspectionState | null>(null);
@@ -81,7 +87,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
       const chContract =
         session?.channelContractId ||
         deployment?.contracts.quasarChannel ||
-        "CAMQJFFBJRS7D2DM3SOT7R7DJLSKPWWU7CSS6MX4F4WNGOQYXG6OHK6R";
+        "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM";
       const target = scanTarget.trim() || defaultVaultTarget;
       const query = `?channelContract=${encodeURIComponent(
         chContract
@@ -132,6 +138,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           verifyMs: json.receipt.verifyMs,
           escrowMode: json.receipt.mode || "sandbox",
           escrowVerifiedOnChain: Boolean(json.receipt.escrowVerifiedOnChain),
+          replayStore: json.receipt.replayStore || "none",
           quantumPosture: posture,
           testnetLedger: json.data?.stellarTestnet?.sequence ?? null,
           requestHeader: authHeader,
@@ -207,6 +214,21 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     setLog((prev) => [rejection, ...prev]);
   }
 
+  async function handleRunAttackSuite() {
+    const results = await runPromptInjectionSuiteOnChain();
+    setAttackResults(results);
+    const summary = results
+      .map(
+        (r) =>
+          `  [BLOCKED] ${r.label}\n    Attack: ${r.attackSummary}\n    Guard:  ${r.expectedGuard}\n    RPC:    ${r.rpcDetail}`
+      )
+      .join("\n");
+    setLog((prev) => [
+      `3-VECTOR PROMPT-INJECTION ATTACK SUITE (3/3 BLOCKED LIVE BY SOROBAN RPC):\n${summary}`,
+      ...prev,
+    ]);
+  }
+
   async function handleKillSwitchOnChain() {
     const wasGranted = session?.agentGranted;
     const hash = await toggleKillSwitchOnChain();
@@ -226,7 +248,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     const vendor =
       session?.vendorContractId ||
       deployment?.contracts.vendorContract ||
-      "CDMJ2E4SZ4YFQXJ7JS6PG5PLOY2T35M6HEG5TXZU4URHDSFIVRXRYM7B";
+      "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD";
     try {
       return encodeMuxedContractAddress(vendor, "42");
     } catch {
@@ -472,6 +494,19 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
               <button
                 className="btn-glass-pill"
                 disabled={!session || Boolean(busyStep)}
+                onClick={() => handleRunAttackSuite().catch(() => {})}
+              >
+                {busyAction === "attack-suite" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                {busyAction === "attack-suite"
+                  ? "Running 3 Attack Vectors…"
+                  : "Run 3-Vector Attack Suite"}
+              </button>
+
+              <button
+                className="btn-glass-pill"
+                disabled={!session || Boolean(busyStep)}
                 onClick={() => handleRogueOnChain().catch(() => {})}
               >
                 {busyAction === "rogue-test" && (
@@ -479,7 +514,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                 )}
                 {busyAction === "rogue-test"
                   ? "Testing Rogue Block…"
-                  : "Test Live On-Chain Rogue Block"}
+                  : "Test Single Rogue Block"}
               </button>
 
               <button
@@ -501,6 +536,43 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                   : "Execute On-Chain Kill Switch"}
               </button>
             </div>
+
+            {attackResults.length > 0 && (
+              <div className="kv-list" style={{ marginTop: 14 }}>
+                {attackResults.map((v) => (
+                  <div
+                    className="kv"
+                    key={v.id}
+                    style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}
+                  >
+                    <div
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <strong>{v.label}</strong>
+                      <span className="badge green">
+                        BLOCKED · {v.expectedGuard}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
+                      {v.attackSummary}
+                    </span>
+                    <span
+                      className="mono"
+                      style={{ fontSize: "0.73rem", color: "var(--subtle)" }}
+                    >
+                      {v.rpcDetail}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {!session && (
               <div className="inline-hint">
@@ -617,7 +689,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
               <div className="wire-card">
                 <span className="step-num">3 · HTTP 200 RECEIPT & AUDIT</span>
                 <div className="codebox">
-                  {`HTTP/1.1 200 OK\nPayment-Receipt: ${wireTrace.latestTrace.receiptHeader}\n\nPosture: ${wireTrace.latestTrace.quantumPosture}${
+                  {`HTTP/1.1 200 OK\nPayment-Receipt: ${wireTrace.latestTrace.receiptHeader}\n\nReplay Store: ${wireTrace.latestTrace.replayStore || "cloudflare-kv"}\nPosture: ${wireTrace.latestTrace.quantumPosture}${
                     wireTrace.latestTrace.testnetLedger
                       ? `\nTestnet Ledger: #${wireTrace.latestTrace.testnetLedger}`
                       : ""
