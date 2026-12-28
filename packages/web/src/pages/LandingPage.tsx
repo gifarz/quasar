@@ -9,6 +9,7 @@ import {
   Zap,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
+import { InstantAttackProbe } from "../components/InstantAttackProbe";
 import { StellarLogo } from "../components/StellarLogo";
 import { TaglineReveal } from "../components/TaglineReveal";
 
@@ -69,12 +70,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="cta-row">
               <button
                 className="btn-primary-pill"
-                onClick={() => onNavigate("/guardian")}
+                onClick={() =>
+                  document
+                    .getElementById("instant-attack-probe")
+                    ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                }
               >
-                Explore Guardian Vault
+                Try 1-Second Live Firewall Proof
                 <span className="btn-plus-disc" aria-hidden="true">
                   <Plus size={15} strokeWidth={2.5} />
                 </span>
+              </button>
+              <button
+                className="btn-glass-pill"
+                onClick={() => onNavigate("/guardian")}
+              >
+                Explore Guardian Vault
               </button>
               <button
                 className="btn-glass-pill"
@@ -107,6 +118,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* ZERO-WAIT LIVE SOROBAN RPC FIREWALL PROOF (INSTANT JUDGE PLAYGROUND) */}
+      <section className="section" style={{ paddingTop: 28, paddingBottom: 28 }}>
+        <div className="container">
+          <InstantAttackProbe compact />
         </div>
       </section>
 

@@ -86,7 +86,8 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
 
   const initialAsset: QuasarAssetCode =
     params.get("asset")?.toUpperCase() === "XLM" ? "XLM" : "USDC";
-  const initialAmount = params.get("amount") || (initialAsset === "USDC" ? "2.50" : "0.50");
+  const initialAmount =
+    params.get("amount") || (initialAsset === "USDC" ? "1.00" : "0.50");
   const initialLabel = params.get("label") || "Cloud GPU Inference Cluster";
   const auditorVault =
     params.get("vault") ||

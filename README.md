@@ -8,7 +8,7 @@
 
 # QUASAR
 
-**The agent spend firewall enforced inside the Stellar smart account (`__check_auth`) — post-quantum root, real-time SEP-40 USD caps, RP-bound Passkeys, and HTTP 402 payments verified against live Soroban escrow.**
+**Most agent-wallet builds guard an API endpoint or wrap a single token cap. Quasar enforces all 5 enterprise invariants inside one Protocol 30 `__check_auth` contract: post-quantum ML-DSA-65 Guardian root, live Reflector SEP-40 USD caps (ceiling-rounded against dust attacks), CAP-0084 `W...` de-muxing against allowlist bypass, multi-context channel anti-smuggling, and RP/origin-bound Passkeys — proven by 65 Rust tests (35 adversarial + 4 `proptest` fuzzers), 17 live Testnet txs, and a 1-second zero-wait live RPC firewall replay.**
 
 [![Live App](https://img.shields.io/badge/Live_App-usequasar.pages.dev-000000?style=for-the-badge&logo=cloudflare&logoColor=white)](https://usequasar.pages.dev)
 [![Protocol 30 + 27](https://img.shields.io/badge/Stellar-Protocol_30_Bell_%2B_P27_Zipper-111111?style=for-the-badge)](https://stellar.org/protocol-upgrades)
@@ -33,7 +33,7 @@
 
 | Criterion | Weight | Verifiable Proof You Can Confirm in <60 Seconds |
 |---|---:|---|
-| **Working Product** | 30% | Live Cloudflare Pages app ([usequasar.pages.dev](https://usequasar.pages.dev)) deploys a personal **50 XLM + 25 real Circle Testnet USDC** `QuasarAccount` (`C...`) gaslessly; shareable `/pay` B2B `W...` QR checkout works with zero Quasar account; read-only `npm run verify:proofs` confirms all **3 v3 contracts**, exact WASM hashes, live Reflector SEP-40 state, `W...` invoice #42, and **17 live Testnet transactions**; 5-step Judge Tour enforces genuine `mode=onchain` RPC escrow verification. |
+| **Working Product** | 30% | Live Cloudflare Pages app ([usequasar.pages.dev](https://usequasar.pages.dev)) lets judges execute **4 live Soroban RPC `__check_auth` attacks + 1 compliant control in ~1 second with zero wallet and zero deploy wait**, OR deploy a personal **50 XLM + 25 real Circle Testnet USDC** `QuasarAccount` (`C...`) gaslessly; featured vault `CDND5M3G...` holds **50.00 real Circle USDC + 46.50 XLM** live; read-only `npm run verify:proofs` confirms all **3 v3 contracts**, WASM hashes, Reflector SEP-40 state, `W...` invoice #42, and **17 live Testnet txs** (`22/22 PASS`). |
 | **Innovation** | 25% | **CAP-0087 ML-DSA-65** post-quantum root + **RP-ID/origin-bound WebAuthn `secp256r1`** Passkeys + **Protocol 27 `delegate_auth`** (Varial/Freighter) + **unified XLM + Circle USDC live Reflector SEP-40 USD caps** evaluated inside `__check_auth` + **CAP-0084 `W...`** de-muxing + **Emergency `freeze()` / Guardian `unfreeze()`** + **Cloudflare KV-backed HTTP 402 MPP** (live Reflector FX feed + 3-line `withQuasarMpp` seller SDK) + **Fee-Bump relayer** + repo-local **MCP server**. |
 | **Market Fit** | 25% | Built for Stellar startups, DAOs, and AI-agent platforms to adopt next week: real **Circle Testnet USDC + XLM** multi-asset budgets, shareable B2B `W...` QR checkout (`/pay`), read-only CFO/Auditor deep links (`/proofs?vault=C...`), 3 one-click institutional policy presets, CSV/JSON invoice export, 1-click Claude/Cursor MCP config, 3-line API monetization SDK (`withQuasarMpp`), and a 3-vector prompt-injection attack suite. |
 | **Code Quality** | 20% | **65 / 65** Rust unit, adversarial attack, and `proptest` fuzz tests (`46` in `quasar-account` + `19` in `quasar-channel`), strict split CI (`ci.yml` + scheduled `testnet-verify.yml`), Cloudflare KV (`MPP_KV`) durable replay protection, fail-closed oracle & WebAuthn JSON duplicate-key hardening, Apache-2.0 `LICENSE`, and honest threat-model disclosures. |
@@ -133,7 +133,8 @@ Visit **[https://usequasar.pages.dev](https://usequasar.pages.dev)**, open the *
 ### Deployed v3 Contracts
 | Contract | Testnet Contract ID | WASM SHA-256 / Explorer |
 |---|---|---|
-| **QuasarAccount v3** | `CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD) (`e0db7eb2...3f9e`) |
+| **QuasarAccount v3** (featured proof vault: `50.00 USDC` + `46.50 XLM`) | `CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD) (`e0db7eb2...3f9e`) |
+| **QuasarAccount v3** (0-balance public RPC attack-probe vault) | `CDZWY5OO7DZ723V3CYRRSHBZG7HCENKEYC2PSC74TBIBLRSRG2XGCFWE` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDZWY5OO7DZ723V3CYRRSHBZG7HCENKEYC2PSC74TBIBLRSRG2XGCFWE) (`e0db7eb2...3f9e`) |
 | **QuasarChannel v2** | `CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM) (`0b15c9f4...fc69`) |
 | **VendorContract** (`W...` target) | `CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD) |
 | **Reflector SEP-40 Oracle** (live) | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) |

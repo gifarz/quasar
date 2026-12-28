@@ -156,7 +156,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
               session?.channelContractId ||
               deployment?.contracts.quasarChannel ||
               "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
-            QUASAR_AGENT_SECRET: "S...SCOPED_SESSION_KEY_ONLY",
+            QUASAR_AGENT_SECRET: "S...SCOPED_AGENT_KEY_ONLY",
             QUASAR_SPONSOR_URL: "https://usequasar.pages.dev/api/sponsor",
             QUASAR_MPP_URL: "https://usequasar.pages.dev/api/mpp",
           },
@@ -214,10 +214,10 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
 
           <p className="body-text" style={{ marginBottom: 16 }}>
             Paste any deployed <code>C...</code> QuasarAccount address (or share
-            a <code>/proofs?vault=C...</code> deep link) to read its live XLM
-            balance, 1,952-byte ML-DSA-65 Guardian SHA-256 fingerprint, rolling
-            spend windows, and recent contract events straight from Stellar
-            Testnet.
+            a <code>/proofs?vault=C...</code> deep link) to read its live Circle
+            USDC &amp; XLM balances, 1,952-byte ML-DSA-65 Guardian SHA-256
+            fingerprint, Reflector SEP-40 USD caps, circuit breaker status, and
+            recent contract events straight from Stellar Testnet.
           </p>
 
           <div className="field">
@@ -342,7 +342,9 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
               <div className="kv">
                 <span className="kv-label">Emergency Circuit Breaker</span>
                 <span className={`badge ${inspectedState.isFrozen ? "red" : "green"}`}>
-                  {inspectedState.isFrozen ? "FROZEN (GUARDIAN UNFREEZE ONLY)" : "ACTIVE"}
+                  {inspectedState.isFrozen
+                    ? "FROZEN (GUARDIAN UNFREEZE ONLY)"
+                    : "ARMED (UNFROZEN)"}
                 </span>
               </div>
 

@@ -234,9 +234,15 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
                 {defaultContract.slice(0, 8)}...{defaultContract.slice(-6)}
               </code>
             ) : null}{" "}
-            with distinct 64-bit virtual IDs. Click pay on any row to settle via
-            your scoped Agent key and verify its <code>to_muxed_id</code> event
-            on Stellar Testnet.
+            with distinct 64-bit virtual IDs. Click pay on any row to settle in{" "}
+            <strong>{selectedAsset}</strong> via your scoped Agent key (or click{" "}
+            <strong>Share / QR</strong> for an external customer checkout link
+            with zero Quasar account needed).{" "}
+            <span style={{ color: "var(--subtle)" }}>
+              Note: our submitted CLI Testnet proof settled Invoice #42 at 0.50
+              XLM (ledger #6447695); this live ledger defaults to 1.00 USDC /
+              0.50 XLM.
+            </span>
           </p>
 
           <div className="invoice-table">

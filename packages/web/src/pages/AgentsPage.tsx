@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
+import { InstantAttackProbe } from "../components/InstantAttackProbe";
 import { LiveVaultBar } from "../components/LiveVaultBar";
 import {
   AttackVectorResult,
@@ -128,9 +129,11 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
         );
         const sigHex = bytesToHex(sig);
         const authHeader = `Payment mode="sandbox", channelContract="${chContract}", channelId="0", cumulative="${cumulative}", publicKey="${pubHex}", signature="${sigHex}"`;
+        const reqT0 = performance.now();
         const paid = await fetch(`/api/mpp${query}`, {
           headers: { Authorization: authHeader },
         });
+        const rttMs = +(performance.now() - reqT0).toFixed(1);
         const json = await paid.json();
         if (!paid.ok) {
           throw new Error(json.error || `HTTP ${paid.status}`);
@@ -140,10 +143,15 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
         const posture =
           json.data?.quantumAudit?.posture || "POST_QUANTUM_READY";
         latestRec = json.data?.quantumAudit?.recommendation || "";
+        const verifyLabel =
+          Number(json.receipt.verifyMs) < 1
+            ? "<1 ms edge"
+            : `${json.receipt.verifyMs} ms edge`;
         latest = {
           seq: json.receipt.callSequence,
           cumulativeXlm: json.receipt.cumulativeXlm,
           verifyMs: json.receipt.verifyMs,
+          rttMs,
           escrowMode: json.receipt.mode || "sandbox",
           escrowVerifiedOnChain: Boolean(json.receipt.escrowVerifiedOnChain),
           replayStore: json.receipt.replayStore || "none",
@@ -158,7 +166,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
           ? ` · FX XLM=$${fxRates.XLM?.usd ?? "?"} USDC=$${fxRates.USDC?.usd ?? "?"} BTC=$${fxRates.BTC?.usd ?? "?"}`
           : "";
         lines.push(
-          `[${i + 1}] HTTP ${paid.status} OK (${json.receipt.verifyMs} ms) · Cumulative ${json.receipt.cumulativeXlm} · Posture ${posture}${fxStr}`
+          `[${i + 1}] HTTP ${paid.status} OK (${verifyLabel} · ${rttMs} ms RTT) · Cumulative ${json.receipt.cumulativeXlm} · Posture ${posture}${fxStr}`
         );
       }
 
@@ -203,7 +211,11 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     const details = res.responses
       .map(
         (r) =>
-          `  Call #${r.seq} (${r.cumulativeXlm} XLM, ${r.verifyMs} ms, escrow=${r.escrowMode}) -> ${r.quantumPosture}${
+          `  Call #${r.seq} (${r.cumulativeXlm}, ${
+            r.verifyMs < 1 ? "<1 ms edge" : `${r.verifyMs} ms edge`
+          }${r.rttMs !== undefined ? ` · ${r.rttMs} ms RTT` : ""}, escrow=${
+            r.escrowMode
+          }) -> ${r.quantumPosture}${
             r.testnetLedger ? ` @ Ledger #${r.testnetLedger}` : ""
           }`
       )
@@ -270,6 +282,13 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   })();
 
   const measuredMs = wireTrace?.latestTrace.verifyMs;
+  const measuredRtt = wireTrace?.latestTrace.rttMs;
+  const measuredLabel =
+    measuredMs !== undefined
+      ? `${measuredMs < 1 ? "<1 ms" : `${measuredMs} ms`} edge${
+          measuredRtt !== undefined ? ` (${measuredRtt} ms RTT)` : ""
+        }`
+      : null;
 
   return (
     <main id="main-content" className="page-wrap">
@@ -294,6 +313,11 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
 
         <LiveVaultBar deployment={deployment} />
 
+        {/* ZERO-WAIT LIVE SOROBAN RPC FIREWALL PROBE (NO DEPLOY WAIT, NO DISABLED BUTTONS) */}
+        <InstantAttackProbe
+          featuredVaultId={deployment?.contracts.quasarAccount}
+        />
+
         {/* LATENCY BENCHMARK PANEL */}
         <div className="panel" style={{ marginBottom: 24 }}>
           <div className="panel-header">
@@ -304,8 +328,8 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
               </h2>
             </div>
             <span className="badge green">
-              {measuredMs !== undefined
-                ? `Measured Live: ${measuredMs} ms / call`
+              {measuredLabel
+                ? `Measured Live: ${measuredLabel}`
                 : "350x Faster Micro-Billing"}
             </span>
           </div>
@@ -328,8 +352,8 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
               <div className="latency-meta">
                 <span>Quasar HTTP 402 Off-Chain MPP Voucher</span>
                 <span className="mono">
-                  {measuredMs !== undefined ? `${measuredMs} ms` : "<15 ms"} /
-                  call · 1 cooperative settlement tx
+                  {measuredLabel ? measuredLabel : "<15 ms edge"} / call · 1
+                  cooperative settlement tx
                 </span>
               </div>
               <div className="latency-track">
@@ -844,6 +868,10 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                                 : session.agent
                               ).secret()
                             : "S...SCOPED_AGENT_KEY_ONLY",
+                        QUASAR_SPONSOR_URL:
+                          "https://usequasar.pages.dev/api/sponsor",
+                        QUASAR_MPP_URL:
+                          "https://usequasar.pages.dev/api/mpp",
                       },
                     },
                   },

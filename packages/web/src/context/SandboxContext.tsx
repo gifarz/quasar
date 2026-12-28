@@ -89,6 +89,7 @@ export interface MppCallTrace {
   seq: number;
   cumulativeXlm: string;
   verifyMs: number;
+  rttMs?: number;
   escrowMode: string;
   escrowVerifiedOnChain: boolean;
   replayStore?: string;
@@ -1194,9 +1195,11 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         const sigHex = Buffer.from(sig).toString("hex");
 
         const authHeader = `Payment mode="onchain", channelContract="${chContract}", channelId="${chId}", cumulative="${cumulative}", publicKey="${pubHex}", signature="${sigHex}"`;
+        const reqT0 = performance.now();
         const paidRes = await fetch(`/api/mpp${query}`, {
           headers: { Authorization: authHeader },
         });
+        const rttMs = +(performance.now() - reqT0).toFixed(1);
         const body = await paidRes.json();
         if (!paidRes.ok) {
           throw new Error(body.error || `MPP server returned ${paidRes.status}`);
@@ -1205,6 +1208,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
           seq: body.receipt.callSequence,
           cumulativeXlm: body.receipt.cumulativeXlm,
           verifyMs: body.receipt.verifyMs,
+          rttMs,
           escrowMode: body.receipt.mode || "onchain",
           escrowVerifiedOnChain: Boolean(body.receipt.escrowVerifiedOnChain),
           replayStore: body.receipt.replayStore || "isolate-memory",

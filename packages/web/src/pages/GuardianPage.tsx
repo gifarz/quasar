@@ -15,6 +15,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
+import { InstantAttackProbe } from "../components/InstantAttackProbe";
 import { LiveVaultBar } from "../components/LiveVaultBar";
 import { TreasuryPresetId, useSandbox } from "../context/SandboxContext";
 import { DeploymentManifest } from "./ProofsPage";
@@ -160,6 +161,13 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
         </div>
 
         <LiveVaultBar deployment={deployment} />
+
+        {!session && (
+          <InstantAttackProbe
+            featuredVaultId={deployment?.contracts.quasarAccount}
+            compact
+          />
+        )}
 
         {/* VISUAL 3-TIER LIVE ON-CHAIN AUTHORITY & ROLLING WINDOW METER */}
         {session && activeState && (
@@ -325,7 +333,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                   vaultOnChainState?.isFrozen ? "red" : "green"
                 }`}
               >
-                {vaultOnChainState?.isFrozen ? "FROZEN" : "ARMED"}
+                {vaultOnChainState?.isFrozen ? "FROZEN" : "ARMED (UNFROZEN)"}
               </span>
             </div>
 
