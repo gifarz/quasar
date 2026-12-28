@@ -105,9 +105,9 @@ export const GET = withQuasarMpp(
 flowchart LR
     G["Guardian<br/>ML-DSA-65 (CAP-0087)<br/>Root Policy, Oracle & Unfreeze"] -->|Full Control| QA
     O["Operator<br/>RP-Bound Passkey / P27 Delegate / Ed25519<br/>Token + USD Caps, Freeze & Kill Switch"] -->|Bounded Spend & Freeze| QA
-    A["AI Agent / packages/mcp<br/>Scoped Session Key<br/>Token + USD Cap + Allowlist"] -->|Firewall + /api/sponsor Fee-Bump| QA
+    A["AI Agent / packages/mcp<br/>Scoped Session Key<br/>Token + USD Cap + Allowlist"] -->|Firewall + Fee-Bump Relayer| QA
 
-    QA["QuasarAccount v3 (C...)<br/>Custom __check_auth"] -.->|Live lastprice() USD Guard| OR["Reflector SEP-40 Oracle<br/>Fail-Closed Stale Protection"]
+    QA["QuasarAccount v3 (C...)<br/>Custom __check_auth"] -.->|Live SEP-40 USD Guard| OR["Reflector SEP-40 Oracle<br/>Fail-Closed Stale Protection"]
     QA -->|Pay + Reconcile to_muxed_id| W["Vendor Contract (W...)<br/>CAP-0084 Virtual Invoices"]
     QA -->|Exact-Matched Escrow| QC["QuasarChannel v2 (C...)<br/>Network-Bound Vouchers"]
     A -.->|HTTP 402 Payment Header| MPP["/api/mpp Edge Server<br/>Ed25519 + getLedgerEntries + Cloudflare KV"]
@@ -124,7 +124,7 @@ Visit **[https://usequasar.pages.dev](https://usequasar.pages.dev)**, open the *
 2. **Guardian, Multi-Asset Presets, Passkeys, P27 & Circuit Breaker (`/guardian`):** Toggle live **USDC / XLM** telemetry, apply 1-click institutional **Treasury Policy Presets** (binding live Reflector SEP-40 XLM & USDC feeds), register an **RP-ID + origin-bound device Passkey** or connect **Varial / Freighter**, share a **Read-Only Auditor Link** (`/proofs?vault=C...`), and test **Emergency Freeze → ML-DSA-65 Unfreeze**.
 3. **CFO W-Muxed Invoice Ledger & Shareable B2B Checkout (`/routing` & `/pay`):** Settle virtual invoices (`#42`, `#108`, `#9001`, `#7777`) in **Circle Testnet USDC or XLM**, click **`Share / QR`** on any row to generate a shareable **`/pay?w=...&asset=USDC`** checkout page with scannable QR code where external customers pay via **Varial / Freighter** or a 1-click external wallet while Soroban `to_muxed_id` events flip the invoice to **`PAID`** live, and **Export CSV / JSON** ledgers.
 4. **HTTP 402 Live FX Feed, 3-Vector Attack Suite & Developer Rails (`/agents`):** Open a 5 USDC or 5 XLM channel, stream live `mode=onchain` RPC-verified HTTP 402 calls backed by **Cloudflare KV (`MPP_KV`)** returning **live Reflector SEP-40 FX rates (`XLM`, `USDC`, `BTC`, `ETH`) & Stellar account risk analytics**, fire the **3-Vector Prompt-Injection Attack Suite**, and copy either the pre-populated **Claude/Cursor MCP config** or the **3-line `withQuasarMpp` seller middleware**.
-5. **Live Any-Vault Inspector & MCP (`/proofs`):** Query any `C...` vault on Stellar Testnet (or share `/proofs?vault=C...`) to inspect its live XLM balance, ML-DSA-65 Guardian fingerprint, freeze state, Reflector SEP-40 USD spend, and recent contract events, or copy the local `packages/mcp` config.
+5. **Live Any-Vault Inspector & MCP (`/proofs`):** Query any `C...` vault on Stellar Testnet (or share `/proofs?vault=C...`) to inspect its live Circle USDC & XLM balances, ML-DSA-65 Guardian fingerprint, freeze state, Reflector SEP-40 USD spend, and recent contract events, or copy the local `packages/mcp` config.
 
 ---
 
@@ -260,6 +260,8 @@ quasar/
 - **Cloudflare KV eventual consistency:** `/api/mpp` persists monotonic voucher high-water marks in Cloudflare KV (`MPP_KV`, 30-day TTL) across restarts and cold isolates; KV is eventually consistent globally, so mainnet high-frequency multi-region deployments should upgrade the replay counter to a strongly consistent Cloudflare Durable Object per channel.
 - **Testnet-only gasless relayer:** `/api/sponsor` auto-funds an ephemeral Friendbot sponsor keypair and enforces a strict `10 XLM` outer fee cap (`MAX_SPONSOR_CAP = 100_000_000` stroops). Production mainnet deployment requires a secret-managed sponsor key, contract/method allowlists, authentication, and rate limiting.
 - **Sandbox preview mode:** `/api/mpp?mode=sandbox` exists for instant zero-wallet wire previews (set `ALLOW_SANDBOX_MPP=false` in production) and does **not** complete Judge Tour step 4. Server mode always governs — `Authorization` headers cannot downgrade `onchain` to `sandbox`, and channel contracts are strictly allowlisted.
+- **Single-key Guardian governance (no timelock):** `rotate_guardian()` and `upgrade()` currently authorize immediately with one ML-DSA-65 Guardian signature; mainnet treasuries should enforce an M-of-N ML-DSA-65 threshold and upgrade timelock.
+- **Compact WebAuthn `clientDataJSON` matching:** `webauthn.rs` matches standard browser-serialized `"type":`, `"challenge":`, and `"origin":` keys with no whitespace after `:` (blocks duplicate-key injection for standard WebAuthn authenticators).
 - **No external audit:** Quasar is an open-source reference implementation deployed and tested on **Stellar Testnet**. It has not undergone an external security audit and must not hold Mainnet value prior to audit.
 
 ## License

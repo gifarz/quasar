@@ -1,15 +1,16 @@
 /**
  * Verifies Quasar Edge Services (`packages/web/public/_worker.js`):
  *   1. HTTP 402 MPP challenge + `quasar-channel-v2` Ed25519 voucher verification
- *      + Quantum-Risk Posture audit (`mode=sandbox`)
+ *      + live Reflector SEP-40 FX & Quantum-Risk Posture audit (`mode=sandbox`)
  *   2. Security regression tests:
  *      - Rejects unallowlisted `channelContract` in both query string and header
  *      - Rejects mismatched `Authorization` `channelContract` vs challenge contract
  *      - Rejects header-based `mode="sandbox"` downgrade when server requires `onchain`
  *      - Rejects `mode=sandbox` when server sets `ALLOW_SANDBOX_MPP=false`
+ *      - Verifies Cloudflare KV (`MPP_KV`) binding flag & `@quasar/sdk` `withQuasarMpp()` middleware
  *   3. On-chain Soroban Testnet RPC persistent storage verification (`mode=onchain`, skipped with `--offline`):
  *      - Rejects unfunded/non-existent `channelId=999999`
- *      - Decodes real Testnet `Channel(0)` on `CAMQ...HK6R` and enforces closed-state check
+ *      - Decodes real Testnet `Channel(0)` on `CB7FAKHH...SASFM` and enforces closed-state check
  *   4. Gasless Fee-Bump Relayer (`POST /api/sponsor`):
  *      - Wraps a signed Testnet `Transaction` (standard Ed25519 & MuxedAccount) in a valid `FeeBumpTransaction`
  *        verified cryptographically by `@stellar/stellar-sdk`
