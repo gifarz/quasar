@@ -19,9 +19,9 @@ interface NavbarProps {
 
 const NAV_ITEMS: { route: RoutePath; label: string }[] = [
   { route: "/", label: "Overview" },
-  { route: "/guardian", label: "Guardian" },
-  { route: "/routing", label: "Routing" },
-  { route: "/agents", label: "Agents" },
+  { route: "/guardian", label: "Treasury" },
+  { route: "/agents", label: "Agents & 402" },
+  { route: "/routing", label: "Invoices" },
   { route: "/proofs", label: "Proofs" },
 ];
 
@@ -42,7 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="nav-wrap">
         <nav className="nav-bar" aria-label="Main navigation">
           <button className="brand-btn" onClick={() => go("/")}>
-            <QuasarLogo size={30} />
+            <QuasarLogo size={28} />
             <span className="brand-wordmark">Quasar</span>
           </button>
 
@@ -65,8 +65,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="live-dot" />
               {ledger ? `Ledger #${ledger.toLocaleString()}` : "Testnet P30"}
             </span>
-            <button className="nav-cta" onClick={() => go("/proofs")}>
-              Live Proofs
+            <button className="nav-cta" onClick={() => go("/guardian")}>
+              Launch Treasury
             </button>
             <button
               className="mobile-menu-btn"

@@ -9,14 +9,27 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useSandbox } from "../context/SandboxContext";
+import type { DeploymentManifest } from "../pages/ProofsPage";
 import { RoutePath } from "./Navbar";
+
+const DEFAULT_V3_VAULT =
+  "CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD";
 
 export const JudgeChecklist: React.FC<{
   onNavigate: (route: RoutePath, anchorId?: string) => void;
-}> = ({ onNavigate }) => {
+  deployment?: DeploymentManifest | null;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+}> = ({ onNavigate, deployment, open: controlledOpen, onOpenChange }) => {
   const { missions, session, txHistory } = useSandbox();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (v: boolean) => {
+    setInternalOpen(v);
+    onOpenChange?.(v);
+  };
 
   const items: {
     key: keyof typeof missions;
@@ -27,7 +40,7 @@ export const JudgeChecklist: React.FC<{
   }[] = [
     {
       key: "vaultDeployed",
-      title: "1. Deploy Live 50 XLM Vault",
+      title: "1. Deploy Live USDC + XLM Vault",
       sub: "CAP-0087 ML-DSA-65 QuasarAccount on Testnet",
       route: "/guardian",
       anchorId: "tour-deploy",
@@ -35,7 +48,7 @@ export const JudgeChecklist: React.FC<{
     {
       key: "passkeyOrDelegatePaid",
       title: "2. Sign via Passkey or P27 Delegate",
-      sub: "WebAuthn secp256r1 or Protocol 27 AddressWithDelegates",
+      sub: "RP-bound WebAuthn secp256r1 or Protocol 27 Delegate",
       route: "/guardian",
       anchorId: "tour-passkey",
     },
@@ -49,28 +62,30 @@ export const JudgeChecklist: React.FC<{
     {
       key: "http402ChannelStreamed",
       title: "4. Stream On-Chain HTTP 402 MPP",
-      sub: "mode=onchain Channel(id) escrow verified by /api/mpp",
+      sub: "mode=onchain Channel(id) escrow + Cloudflare KV",
       route: "/agents",
       anchorId: "tour-mpp",
     },
     {
       key: "firewallOrKillSwitchTested",
       title: "5. Verify Firewall Block / Kill Switch",
-      sub: "Live Soroban RPC rogue rejection or revoke_agent",
+      sub: "Live Soroban RPC attack rejection or revoke_agent",
       route: "/agents",
       anchorId: "tour-firewall",
     },
   ];
 
   const completed = items.filter((i) => missions[i.key]).length;
+  const referenceVault =
+    deployment?.contracts.quasarAccount || DEFAULT_V3_VAULT;
 
   function handleCopyReceipt() {
     const lines = [
-      `# Quasar Live Testnet Verification Receipt (${completed}/5 Completed)`,
+      `# Quasar v3 Live Testnet Verification Receipt (${completed}/5 Completed)`,
       `Generated: ${new Date().toISOString()}`,
       session
         ? `Personal Vault: https://stellar.expert/explorer/testnet/contract/${session.accountContractId}`
-        : `Reference Vault: https://stellar.expert/explorer/testnet/contract/CA6M4IF6LNT3JRR2OX3LMWUPLCRESGX53VRMBAG5DU4OM2LGGHKBSZMY`,
+        : `Reference Vault (v3): https://stellar.expert/explorer/testnet/contract/${referenceVault}`,
       "",
       "## Verified Transactions",
       ...(txHistory.length > 0
@@ -89,7 +104,7 @@ export const JudgeChecklist: React.FC<{
     <aside className="judge-dock" aria-label="Interactive verification checklist">
       {!open ? (
         <button className="judge-pill" onClick={() => setOpen(true)}>
-          <ShieldCheck size={16} />
+          <ShieldCheck size={16} color="#38bdf8" />
           <span>Judge Tour</span>
           <span className="judge-count">
             {completed}/{items.length}
@@ -100,7 +115,7 @@ export const JudgeChecklist: React.FC<{
         <div className="judge-panel">
           <div className="judge-panel-head">
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <ShieldCheck size={16} />
+              <ShieldCheck size={16} color="#38bdf8" />
               <strong>60s Live Verification ({completed}/5)</strong>
             </div>
             <button

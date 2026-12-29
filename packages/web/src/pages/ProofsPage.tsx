@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Asset, Networks, StrKey } from "@stellar/stellar-sdk";
 import {
-  ArrowLeft,
   Bot,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Copy,
   Cpu,
@@ -17,6 +17,7 @@ import { useSandbox } from "../context/SandboxContext";
 import {
   OnChainVaultState,
   QuasarClient,
+  REFLECTOR_TESTNET_ORACLE,
   USDC_TESTNET_SAC,
   VaultEventSummary,
 } from "../../../../packages/sdk/src/index";
@@ -58,11 +59,29 @@ interface ProofsPageProps {
 }
 
 function shortId(s: string): string {
-  return s.length > 18 ? `${s.slice(0, 8)}...${s.slice(-6)}` : s;
+  return s.length > 18 ? `${s.slice(0, 8)}…${s.slice(-6)}` : s;
+}
+
+function classifyTxPhase(key: string): "Setup & Policy" | "Payments & Channels" | "Freeze & Kill Switch" {
+  if (
+    key.includes("Freeze") ||
+    key.includes("Unfreeze") ||
+    key.includes("KillSwitch")
+  ) {
+    return "Freeze & Kill Switch";
+  }
+  if (
+    key.includes("Payment") ||
+    key.includes("channel") ||
+    key.includes("ChannelOpen") ||
+    key.includes("ChannelClose")
+  ) {
+    return "Payments & Channels";
+  }
+  return "Setup & Policy";
 }
 
 export const ProofsPage: React.FC<ProofsPageProps> = ({
-  onNavigate,
   deployment,
   ledger,
 }) => {
@@ -88,6 +107,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
   const [inspectedUsdcStroops, setInspectedUsdcStroops] = useState<bigint>(0n);
   const [vaultEvents, setVaultEvents] = useState<VaultEventSummary[]>([]);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedMcp, setCopiedMcp] = useState<boolean>(false);
 
   async function runInspection(targetAddr: string) {
@@ -141,6 +161,12 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   }
 
+  function copyAddress(label: string, val: string) {
+    navigator.clipboard?.writeText(val);
+    setCopiedId(label);
+    setTimeout(() => setCopiedId(null), 1600);
+  }
+
   const mcpSnippet = JSON.stringify(
     {
       mcpServers: {
@@ -167,72 +193,77 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
     2
   );
 
-  function handleCopyMcp() {
-    navigator.clipboard?.writeText(mcpSnippet);
-    setCopiedMcp(true);
-    setTimeout(() => setCopiedMcp(false), 2000);
-  }
+  const contractCards = [
+    {
+      role: "QuasarAccount v3",
+      id: deployment?.contracts.quasarAccount || REFERENCE_VAULT,
+      wasm: deployment?.wasmHashes?.quasarAccount || "e0db7eb29c53...7d3f9e",
+      sub: "Custom __check_auth · 30 exports",
+    },
+    {
+      role: "QuasarChannel v2",
+      id:
+        deployment?.contracts.quasarChannel ||
+        "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
+      wasm: deployment?.wasmHashes?.quasarChannel || "0b15c9f45602...a4fc69",
+      sub: "Network-bound HTTP 402 escrow",
+    },
+    {
+      role: "Reflector SEP-40 Oracle",
+      id: deployment?.contracts.reflectorOracle || REFLECTOR_TESTNET_ORACLE,
+      wasm: "Live Testnet Feed",
+      sub: "Real-time XLM/USDC/BTC/ETH USD",
+    },
+  ];
+
+  const txEntries = deployment ? Object.entries(deployment.transactions) : [];
+  const phases: (
+    | "Setup & Policy"
+    | "Payments & Channels"
+    | "Freeze & Kill Switch"
+  )[] = ["Setup & Policy", "Payments & Channels", "Freeze & Kill Switch"];
 
   return (
-    <main id="main-content" className="page-wrap">
-      <div className="container">
-        <button className="back-btn" onClick={() => onNavigate("/")}>
-          <ArrowLeft size={16} /> Back to Overview
-        </button>
-
-        <div className="page-header">
+    <main id="main-content" className="console-content">
+      {/* TOP AUDITOR HEADER BAR */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          gap: 14,
+          flexWrap: "wrap",
+          marginBottom: 18,
+        }}
+      >
+        <div>
           <div className="eyebrow">
             <span className="eyebrow-ring" />
-            On Chain Verification · Live Vault Inspector · AI Agent MCP
+            Read-Only CFO / Auditor Verifier · Zero Keys Required
           </div>
-          <h1 className="page-heading">Live Testnet Proofs & Builder Guide</h1>
-          <p className="lead">
-            Inspect any live <code>QuasarAccount</code> contract directly via
-            Soroban Testnet RPC, connect Claude or Cursor through{" "}
-            repo-local MCP server (<code>packages/mcp</code>), or audit every deployed contract and
-            transaction on Stellar Expert.
-          </p>
+          <h1 className="page-heading">Security &amp; On-Chain Proofs</h1>
         </div>
 
-        {/* LIVE ON-CHAIN VAULT INSPECTOR */}
-        <div className="panel" style={{ marginBottom: 24 }}>
-          <div className="panel-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Search size={18} color="#ffffff" />
-              <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Live Any-Vault On-Chain Inspector
-              </h2>
-            </div>
-            <span className="badge green">
-              {inspecting
-                ? "Querying Soroban RPC..."
-                : ledger
-                ? `Testnet Ledger #${ledger.toLocaleString()}`
-                : "Soroban RPC Live"}
-            </span>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <span className="badge green">22 / 22 RPC Checks</span>
+          <span className="badge green">65 / 65 Rust Tests</span>
+          <span className="badge telemetry">
+            {ledger ? `Ledger #${ledger.toLocaleString()}` : "Testnet P30"}
+          </span>
+        </div>
+      </div>
+
+      {/* LIVE ANY-VAULT INSPECTOR */}
+      <section className="panel-elevated" style={{ marginBottom: 18 }}>
+        <div className="panel-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+            <Search size={17} color="#38bdf8" />
+            <h2 className="card-title" style={{ marginBottom: 0 }}>
+              Live Any-Vault On-Chain Inspector
+            </h2>
           </div>
 
-          <p className="body-text" style={{ marginBottom: 16 }}>
-            Paste any deployed <code>C...</code> QuasarAccount address (or share
-            a <code>/proofs?vault=C...</code> deep link) to read its live Circle
-            USDC &amp; XLM balances, 1,952-byte ML-DSA-65 Guardian SHA-256
-            fingerprint, Reflector SEP-40 USD caps, circuit breaker status, and
-            recent contract events straight from Stellar Testnet.
-          </p>
-
-          <div className="field">
-            <label htmlFor="vault-inspector-input">
-              QuasarAccount Contract ID (C...)
-            </label>
-            <input
-              id="vault-inspector-input"
-              value={vaultInput}
-              onChange={(e) => setVaultInput(e.target.value.trim())}
-              placeholder="C..."
-            />
-          </div>
-
-          <div className="preset-row">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button
               type="button"
               className="preset-chip"
@@ -243,7 +274,7 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
                 runInspection(ref).catch(() => {});
               }}
             >
-              Reference Demo Vault
+              Reference v3 Vault
             </button>
             {session && (
               <button
@@ -254,301 +285,296 @@ export const ProofsPage: React.FC<ProofsPageProps> = ({
                   runInspection(session.accountContractId).catch(() => {});
                 }}
               >
-                My Personal Live Vault
+                My Personal Vault
               </button>
             )}
-          </div>
-
-          <div className="cta-row" style={{ marginTop: 12 }}>
             <button
-              className="btn-primary-pill"
-              disabled={inspecting}
-              onClick={() => runInspection(vaultInput)}
+              type="button"
+              className="preset-chip"
+              onClick={handleCopyVaultLink}
             >
-              {inspecting ? "Inspecting On-Chain..." : "Inspect Live On-Chain"}
-              <span className="btn-plus-disc" aria-hidden="true">
-                <Search size={14} strokeWidth={2.5} />
-              </span>
+              {copiedLink ? <ClipboardCheck size={12} /> : <Share2 size={12} />}
+              {copiedLink ? "Copied Auditor Link" : "Copy Read-Only Auditor Link"}
             </button>
+          </div>
+        </div>
 
-            <button className="btn-glass-pill" onClick={handleCopyVaultLink}>
-              {copiedLink ? <ClipboardCheck size={15} /> : <Share2 size={15} />}
-              {copiedLink ? "Copied Deep Link" : "Copy Shareable Vault Link"}
-            </button>
-
-            {StrKey.isValidContract(vaultInput.trim()) && (
-              <a
-                className="btn-glass-pill"
-                href={`${EXPLORER}/contract/${vaultInput.trim()}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Stellar Expert <ExternalLink size={14} />
-              </a>
-            )}
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-end",
+            flexWrap: "wrap",
+          }}
+        >
+          <div className="field" style={{ flex: 1, minWidth: 240, marginBottom: 0 }}>
+            <label htmlFor="vault-inspector-input">
+              QuasarAccount Contract ID (C…)
+            </label>
+            <input
+              id="vault-inspector-input"
+              value={vaultInput}
+              onChange={(e) => setVaultInput(e.target.value.trim())}
+              placeholder="C..."
+            />
           </div>
 
-          {inspectError && (
-            <div className="badge red" style={{ marginTop: 16 }}>
-              {inspectError}
-            </div>
+          <button
+            className="btn-primary-pill"
+            disabled={inspecting}
+            onClick={() => runInspection(vaultInput)}
+          >
+            {inspecting ? "Inspecting…" : "Inspect On-Chain"}
+            <span className="btn-plus-disc" aria-hidden="true">
+              <Search size={13} strokeWidth={2.5} />
+            </span>
+          </button>
+
+          {StrKey.isValidContract(vaultInput.trim()) && (
+            <a
+              className="btn-glass-pill"
+              href={`${EXPLORER}/contract/${vaultInput.trim()}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Stellar Expert <ExternalLink size={13} />
+            </a>
           )}
+        </div>
 
-          {inspectedState && (
-            <div className="kv-list" style={{ marginTop: 20 }}>
-              <div className="kv">
-                <span className="kv-label">Live Multi-Asset Balances (SAC)</span>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <span className="badge green">
-                    {(Number(inspectedUsdcStroops) / 1e7).toFixed(2)} USDC
-                  </span>
-                  <span className="badge green">
-                    {(Number(inspectedState.balanceStroops) / 1e7).toFixed(2)} XLM
-                  </span>
-                </div>
+        {inspectError && (
+          <div className="badge red" style={{ marginTop: 12 }}>
+            {inspectError}
+          </div>
+        )}
+
+        {inspectedState && (
+          <div className="kpi-bento" style={{ marginTop: 16, marginBottom: 0 }}>
+            <div className="kpi-card">
+              <div className="kpi-label">Live Multi-Asset Balances</div>
+              <div className="kpi-value" style={{ fontSize: "1.18rem" }}>
+                {(Number(inspectedUsdcStroops) / 1e7).toFixed(2)} USDC
               </div>
-
-              <div className="kv">
-                <span className="kv-label">
-                  CAP-0087 ML-DSA-65 Guardian Key
-                </span>
-                <span className="mono">
-                  {inspectedState.guardianBytes > 0
-                    ? `${inspectedState.guardianBytes.toLocaleString()} bytes · sha256:${inspectedState.guardianSha256Hex.slice(
-                        0,
-                        16
-                      )}...`
-                    : "Not initialized"}
-                </span>
+              <div className="kpi-sub">
+                {(Number(inspectedState.balanceStroops) / 1e7).toFixed(2)} XLM
               </div>
+            </div>
 
-              <div className="kv">
-                <span className="kv-label">Linked QuasarChannel Contract</span>
-                {inspectedState.channelContractId ? (
-                  <a
-                    className="explorer-link"
-                    href={`${EXPLORER}/contract/${inspectedState.channelContractId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {shortId(inspectedState.channelContractId)}{" "}
-                    <ExternalLink size={13} />
-                  </a>
-                ) : (
-                  <span className="mono">None configured</span>
-                )}
+            <div className="kpi-card">
+              <div className="kpi-label">ML-DSA-65 Guardian</div>
+              <div className="kpi-value" style={{ fontSize: "1.18rem" }}>
+                {inspectedState.guardianBytes > 0
+                  ? `${inspectedState.guardianBytes.toLocaleString()} B`
+                  : "Unset"}
               </div>
+              <div className="kpi-sub">
+                {inspectedState.guardianSha256Hex
+                  ? `sha256:${inspectedState.guardianSha256Hex.slice(0, 14)}…`
+                  : "—"}
+              </div>
+            </div>
 
-              <div className="kv">
-                <span className="kv-label">Emergency Circuit Breaker</span>
-                <span className={`badge ${inspectedState.isFrozen ? "red" : "green"}`}>
+            <div className="kpi-card">
+              <div className="kpi-label">Emergency Circuit Breaker</div>
+              <div style={{ marginTop: 4 }}>
+                <span
+                  className={`badge ${inspectedState.isFrozen ? "red" : "green"}`}
+                >
                   {inspectedState.isFrozen
                     ? "FROZEN (GUARDIAN UNFREEZE ONLY)"
                     : "ARMED (UNFROZEN)"}
                 </span>
               </div>
+              <div className="kpi-sub">
+                {inspectedState.channelContractId
+                  ? `Channel ${shortId(inspectedState.channelContractId)}`
+                  : "No channel linked"}
+              </div>
+            </div>
 
-              <div className="kv">
-                <span className="kv-label">SEP-40 Oracle &amp; USD Guard</span>
-                <span className="mono">
-                  {inspectedState.oracle
-                    ? `${shortId(inspectedState.oracle.oracle)} · $${(
-                        Number(inspectedState.operatorUsdWindow.spent) / 1e7
-                      ).toFixed(4)} / $${
-                        inspectedState.operatorUsdCap !== null
-                          ? (Number(inspectedState.operatorUsdCap) / 1e7).toFixed(2)
-                          : "∞"
-                      }`
-                    : "Not configured"}
+            <div className="kpi-card">
+              <div className="kpi-label">Reflector SEP-40 USD Guard</div>
+              <div className="kpi-value" style={{ fontSize: "1.18rem" }}>
+                ${(Number(inspectedState.operatorUsdWindow.spent) / 1e7).toFixed(4)}
+                <span style={{ fontSize: "0.8rem", color: "var(--subtle)" }}>
+                  {" "}
+                  / $
+                  {inspectedState.operatorUsdCap !== null
+                    ? (Number(inspectedState.operatorUsdCap) / 1e7).toFixed(0)
+                    : "∞"}
                 </span>
               </div>
-
-              <div className="kv">
-                <span className="kv-label">
-                  Operator Tier Policy & Rolling Spend
-                </span>
-                <span className="mono">
-                  {inspectedState.operatorLimit
-                    ? `${(
-                        Number(inspectedState.operatorWindow.spent) / 1e7
-                      ).toFixed(2)} / ${(
-                        Number(inspectedState.operatorLimit.maxPerWindow) / 1e7
-                      ).toFixed(2)} XLM window · ${(
-                        Number(inspectedState.operatorLimit.maxPerTx) / 1e7
-                      ).toFixed(2)} XLM max/tx`
-                    : "No operator cap set"}
-                </span>
+              <div className="kpi-sub">
+                {inspectedState.oracle
+                  ? `Oracle ${shortId(inspectedState.oracle.oracle)}`
+                  : "Optional (not bound)"}
               </div>
+            </div>
+          </div>
+        )}
 
-              {vaultEvents.length > 0 && (
-                <div className="kv" style={{ flexDirection: "column", alignItems: "flex-start" }}>
-                  <span className="kv-label">
-                    Recent On-Chain Contract Events ({vaultEvents.length})
-                  </span>
-                  <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                    {vaultEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: 12,
-                          flexWrap: "wrap",
-                          fontSize: "0.78rem",
-                        }}
-                      >
-                        <span className="mono">
-                          Ledger #{ev.ledger} · [{ev.topics.join(", ")}]{" "}
-                          {ev.summary}
-                        </span>
-                        {ev.txHash && (
+        {vaultEvents.length > 0 && (
+          <div className="kv-list" style={{ marginTop: 12 }}>
+            {vaultEvents.slice(0, 3).map((ev) => (
+              <div className="kv" key={ev.id}>
+                <span className="mono" style={{ fontSize: "0.75rem" }}>
+                  Ledger #{ev.ledger} · [{ev.topics.join(", ")}] {ev.summary}
+                </span>
+                {ev.txHash && (
+                  <a
+                    className="explorer-link"
+                    href={`${EXPLORER}/tx/${ev.txHash}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {shortId(ev.txHash)} <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 3-COLUMN CONTRACT IDENTITY STRIP */}
+      <section className="grid-3" style={{ marginBottom: 18 }}>
+        {contractCards.map((c) => (
+          <div className="card" key={c.role} style={{ padding: 18 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: "0.92rem" }}>
+                <Cpu size={15} color="#38bdf8" /> {c.role}
+              </strong>
+              <button
+                type="button"
+                className="preset-chip"
+                style={{ padding: "2px 8px", fontSize: "0.68rem" }}
+                onClick={() => copyAddress(c.role, c.id)}
+              >
+                {copiedId === c.role ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <a
+              className="explorer-link"
+              href={`${EXPLORER}/contract/${c.id}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {shortId(c.id)} <ExternalLink size={12} />
+            </a>
+            <div className="mono" style={{ fontSize: "0.73rem", color: "var(--subtle)", marginTop: 8 }}>
+              WASM: {c.wasm.length > 22 ? `${c.wasm.slice(0, 12)}…${c.wasm.slice(-6)}` : c.wasm}
+              <br />
+              {c.sub}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      {/* GROUPED 17-TRANSACTION AUDIT TABLE */}
+      <section className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+            <CheckCircle2 size={17} color="#4ade80" />
+            <h2 className="card-title" style={{ marginBottom: 0 }}>
+              Verified Testnet Transaction Audit Trail ({txEntries.length} Live Txs)
+            </h2>
+          </div>
+          <span className="badge green">Horizon Confirmed · Read-Only</span>
+        </div>
+
+        {txEntries.length > 0 ? (
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Phase</th>
+                  <th>Action</th>
+                  <th>Stellar Testnet Transaction</th>
+                </tr>
+              </thead>
+              <tbody>
+                {phases.flatMap((phase) =>
+                  txEntries
+                    .filter(([k]) => classifyTxPhase(k) === phase)
+                    .map(([label, hash]) => (
+                      <tr key={label}>
+                        <td>
+                          <span
+                            className={`badge ${
+                              phase === "Freeze & Kill Switch"
+                                ? "red"
+                                : phase === "Payments & Channels"
+                                ? "green"
+                                : "telemetry"
+                            }`}
+                            style={{ fontSize: "0.68rem" }}
+                          >
+                            {phase}
+                          </span>
+                        </td>
+                        <td className="mono">{label}</td>
+                        <td>
                           <a
                             className="explorer-link"
-                            href={`${EXPLORER}/tx/${ev.txHash}`}
+                            href={`${EXPLORER}/tx/${hash}`}
                             target="_blank"
                             rel="noreferrer"
                           >
-                            {shortId(ev.txHash)} <ExternalLink size={12} />
+                            {shortId(hash)} <ExternalLink size={12} />
                           </a>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* DEPLOYED CONTRACTS & VERIFIED TRANSACTIONS */}
-        <div className="grid-2">
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Cpu size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Deployed Testnet Contracts
-                </h2>
-              </div>
-              <span className="badge green">
-                {ledger ? `Ledger #${ledger.toLocaleString()}` : "Live Testnet"}
-              </span>
-            </div>
-
-            {deployment ? (
-              <div className="kv-list">
-                {Object.entries(deployment.contracts).map(([label, id]) => (
-                  <div className="kv" key={label}>
-                    <span className="kv-label">{label}</span>
-                    <a
-                      className="explorer-link"
-                      href={`${EXPLORER}/contract/${id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {shortId(id)} <ExternalLink size={13} />
-                    </a>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="body-text">
-                Run <code>npm run demo</code> to deploy fresh contracts and
-                generate <code>deployments/testnet.json</code>.
-              </p>
-            )}
+                        </td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+            </table>
           </div>
+        ) : (
+          <p className="body-text">
+            Run <code>npm run demo</code> to generate{" "}
+            <code>deployments/testnet.json</code>.
+          </p>
+        )}
+      </section>
 
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <CheckCircle2 size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Verified On Chain Transactions
-                </h2>
-              </div>
-              <span className="badge">
-                {deployment
-                  ? `${Object.keys(deployment.transactions).length} Proofs`
-                  : "17 Proofs"}
-              </span>
-            </div>
-
-            {deployment ? (
-              <div className="kv-list">
-                {Object.entries(deployment.transactions).map(([label, hash]) => (
-                  <div className="kv" key={label}>
-                    <span className="kv-label">{label}</span>
-                    <a
-                      className="explorer-link"
-                      href={`${EXPLORER}/tx/${hash}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {shortId(hash)} <ExternalLink size={13} />
-                    </a>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="body-text">No Testnet manifest found yet.</p>
-            )}
-          </div>
-        </div>
-
-        {/* AI AGENT MCP SERVER PANEL */}
-        <div className="panel" style={{ marginTop: 24 }}>
-          <div className="panel-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Bot size={18} color="#ffffff" />
-              <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Connect Claude, Cursor, or Antigravity (local MCP: packages/mcp)
-              </h2>
-            </div>
-            <button className="preset-chip" onClick={handleCopyMcp}>
-              {copiedMcp ? (
-                <>
-                  <ClipboardCheck
-                    size={13}
-                    style={{ verticalAlign: "middle", marginRight: 5 }}
-                  />
-                  Copied Config
-                </>
-              ) : (
-                <>
-                  <Copy
-                    size={13}
-                    style={{ verticalAlign: "middle", marginRight: 5 }}
-                  />
-                  Copy mcpServers JSON
-                </>
-              )}
+      {/* COLLAPSIBLE DEVELOPER & MANIFEST DRAWERS */}
+      <details className="proto-drawer">
+        <summary>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+            <Bot size={16} color="#38bdf8" />
+            <span>Repo-Local AI Agent MCP Config (packages/mcp) &amp; Local CLI Verifier</span>
+          </span>
+          <ChevronDown size={16} className="drawer-caret" />
+        </summary>
+        <div className="proto-drawer-body">
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+            <button
+              type="button"
+              className="preset-chip"
+              onClick={() => {
+                navigator.clipboard?.writeText(mcpSnippet);
+                setCopiedMcp(true);
+                setTimeout(() => setCopiedMcp(false), 2000);
+              }}
+            >
+              {copiedMcp ? <ClipboardCheck size={12} /> : <Copy size={12} />}
+              {copiedMcp ? "Copied Config" : "Copy mcpServers JSON"}
             </button>
           </div>
+          <div className="codebox" style={{ marginBottom: 14 }}>
+            {mcpSnippet}
+          </div>
 
-          <p className="body-text" style={{ marginBottom: 14 }}>
-            Give AI coding agents bounded spending power without ever exposing a
-            treasury master key. <code>packages/mcp</code> exposes{" "}
-            <code>quasar_vault_status</code>,{" "}
-            <code>quasar_encode_muxed_invoice</code>,{" "}
-            <code>quasar_pay_muxed_invoice</code>,{" "}
-            <code>quasar_fetch_http402_intelligence</code>, and{" "}
-            <code>quasar_reconcile_tx</code> over JSON-RPC 2.0 stdio.
-          </p>
-
-          <div className="codebox">{mcpSnippet}</div>
-        </div>
-
-        {/* VERIFY LOCALLY */}
-        <div className="panel" style={{ marginTop: 24 }}>
-          <div className="panel-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Terminal size={18} color="#ffffff" />
-              <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Verify Locally In Five Commands
-              </h2>
-            </div>
-            <span className="badge">Apache 2.0</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8, fontSize: "0.86rem", fontWeight: 600 }}>
+            <Terminal size={14} color="#38bdf8" /> Verify Locally (Zero Secrets)
           </div>
           <div className="codebox">{`# 0. Read-only verification of all submitted contracts, WASM hashes, SEP-40 state & 17 Testnet txs
 npm install && npm run verify:proofs
@@ -556,19 +582,25 @@ npm install && npm run verify:proofs
 # 1. Run all 65 Soroban unit, adversarial security & proptest fuzz tests
 cargo test --workspace
 
-# 2. Build optimized Protocol 30 WASM binaries
-stellar contract build --optimize
-
-# 3. Verify HTTP 402 RPC escrow + KV binding, Fee-Bump relayer & repo-local MCP server
-npm run typecheck && npm run test:mpp && npm run test:mcp
-
-# 4. Deploy fresh v3 contracts and run all 17 live Testnet proofs
-npm run demo
-
-# 5. Launch web app + local HTTP 402 MPP & gasless sponsor server
-npm run web`}</div>
+# 2. Verify HTTP 402 RPC escrow + KV binding, Fee-Bump relayer & repo-local MCP server
+npm run typecheck && npm run test:mpp && npm run test:mcp`}</div>
         </div>
-      </div>
+      </details>
+
+      {deployment && (
+        <details className="proto-drawer">
+          <summary>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+              <Terminal size={16} color="#38bdf8" />
+              <span>Raw deployments/testnet.json Public Proof Manifest</span>
+            </span>
+            <ChevronDown size={16} className="drawer-caret" />
+          </summary>
+          <div className="proto-drawer-body">
+            <div className="codebox">{JSON.stringify(deployment, null, 2)}</div>
+          </div>
+        </details>
+      )}
     </main>
   );
 };

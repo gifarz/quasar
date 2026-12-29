@@ -10,15 +10,12 @@ import {
   scValToNative,
 } from "@stellar/stellar-sdk";
 import {
-  ArrowLeft,
   CheckCircle2,
   ClipboardCheck,
   Copy,
   ExternalLink,
   Loader2,
   Plus,
-  QrCode,
-  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
@@ -138,7 +135,7 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
     auditorVault ? `&vault=${encodeURIComponent(auditorVault)}` : ""
   }`;
 
-  // Live Soroban SAC event watcher: flips to PAID automatically when `to_muxed_id` hits the ledger!
+  // Live Soroban SAC event watcher: flips to PAID automatically when `to_muxed_id` lands on-chain
   useEffect(() => {
     if (paidMatch) return;
     let cancelled = false;
@@ -190,7 +187,7 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
           }
         }
       } catch {
-        // Ignore transient RPC polling hiccups
+        // Ignore transient polling hiccups
       }
     };
 
@@ -267,7 +264,7 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
       ).freighterApi;
       if (!freighter?.requestAccess || !freighter?.signTransaction) {
         throw new Error(
-          "Varial / Freighter extension not detected. Use 'Pay via External Testnet Customer Wallet' right next to it (zero extension required)."
+          "Varial / Freighter extension not detected. Use 'Pay via External Testnet Customer Wallet' below (zero extension required)."
         );
       }
       setStatusMsg("Connecting Varial / Freighter wallet...");
@@ -276,7 +273,7 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
       if (!addr.startsWith("G")) {
         throw new Error("Wallet did not return a G... Stellar address.");
       }
-      setStatusMsg(`Prompting Varial / Freighter to sign ${amount} ${asset} payment...`);
+      setStatusMsg(`Signing ${amount} ${asset} payment in Varial / Freighter...`);
       const match = await submitSacTransferFromCustomer(addr, async (xdr) => {
         const out = await freighter.signTransaction!(xdr, {
           networkPassphrase: Networks.TESTNET,
@@ -305,15 +302,15 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
       await fundFriendbot(customer.publicKey());
 
       if (asset === "USDC") {
-        const swapAmt = Math.max(Number(amount || "2.5") + 1, 5).toFixed(2);
+        const swapAmt = Math.max(Number(amount || "1") + 1, 5).toFixed(2);
         setStatusMsg(
-          `Acquiring ${swapAmt} real Circle Testnet USDC via native Stellar SDEX...`
+          `Acquiring ${swapAmt} real Circle Testnet USDC via Stellar SDEX...`
         );
         await acquireTestnetUsdcViaDex(customer, swapAmt);
       }
 
       setStatusMsg(
-        `Sending ${amount} ${asset} from external customer G... to W... Invoice #${resolved.virtualId}...`
+        `Sending ${amount} ${asset} to W… Invoice #${resolved.virtualId}...`
       );
       const match = await submitSacTransferFromCustomer(
         customer.publicKey(),
@@ -340,7 +337,10 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
     try {
       const stroops = BigInt(Math.max(1, Math.round(Number(amount || "1") * 1e7)));
       setStatusMsg(
-        `Paying ${amount} ${asset} from your Quasar smart account (${session.accountContractId.slice(0, 8)}...)...`
+        `Paying ${amount} ${asset} from Quasar vault (${session.accountContractId.slice(
+          0,
+          8
+        )}…)…`
       );
       const res = await payMuxedInvoiceOnChain(
         resolved.baseContract,
@@ -371,250 +371,235 @@ export const PayInvoicePage: React.FC<PayInvoicePageProps> = ({
   }
 
   return (
-    <main id="main-content" className="page-wrap">
-      <div className="container">
-        <button className="back-btn" onClick={() => onNavigate("/routing")}>
-          <ArrowLeft size={16} /> Back to CFO Invoice Ledger
-        </button>
-
-        <div className="page-header">
-          <div className="eyebrow">
-            <span className="eyebrow-ring" />
-            CAP-0084 Shareable B2B Invoice Checkout · Zero Quasar Account Needed
+    <main id="main-content" className="checkout-main">
+      <div className="checkout-card">
+        {/* Top Invoice Amount & Live Status */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+            flexWrap: "wrap",
+            marginBottom: 18,
+          }}
+        >
+          <div>
+            <div className="hero-metric-label">{initialLabel}</div>
+            <h1
+              className="tabular"
+              style={{
+                fontSize: "1.85rem",
+                fontWeight: 600,
+                letterSpacing: "-0.03em",
+                marginTop: 4,
+                lineHeight: 1.12,
+              }}
+            >
+              Invoice #{resolved.virtualId.toString()} · {amount} {asset}
+            </h1>
           </div>
-          <h1 className="page-heading">
-            Invoice #{resolved.virtualId.toString()} · {amount} {asset}
-          </h1>
-          <p className="lead">
-            Pay this Protocol 30 muxed contract invoice from any Stellar wallet
-            (Varial / Freighter) or a 1-click external customer wallet. This page
-            watches Soroban RPC <code>to_muxed_id</code> events live and flips to{" "}
-            <strong>PAID</strong> the instant settlement lands on Stellar Testnet.
-          </p>
+          <span className={`badge ${paidMatch ? "green" : "telemetry"}`}>
+            {paidMatch
+              ? "PAID ON STELLAR TESTNET"
+              : watching
+              ? "LIVE RPC WATCH"
+              : "UNPAID"}
+          </span>
         </div>
 
-        <div className="grid-2" style={{ alignItems: "start" }}>
-          {/* LEFT: PAYMENT REQUEST & LIVE RECONCILIATION */}
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <ShieldCheck size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  {initialLabel}
-                </h2>
-              </div>
-              <span className={`badge ${paidMatch ? "green" : ""}`}>
-                {paidMatch
-                  ? `PAID · to_muxed_id=${paidMatch.toMuxedId}`
-                  : watching
-                  ? "AWAITING PAYMENT (LIVE RPC WATCH)"
-                  : "UNPAID"}
-              </span>
-            </div>
+        {/* Centered Crisp QR Code */}
+        <div style={{ textAlign: "center", margin: "14px 0 18px" }}>
+          <QrCodeSvg value={shareUrl} size={184} />
+        </div>
 
-            <div className="preset-row" style={{ marginBottom: 14 }}>
-              {(["USDC", "XLM"] as QuasarAssetCode[]).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  className="preset-chip"
-                  style={
-                    asset === code
-                      ? {
-                          background: "#ffffff",
-                          color: "#000000",
-                          borderColor: "#ffffff",
-                          fontWeight: 600,
-                        }
-                      : undefined
-                  }
-                  onClick={() => setAsset(code)}
-                >
-                  {code === "USDC" ? "Circle Testnet USDC" : "Native XLM"}
-                </button>
-              ))}
-            </div>
-
-            <div className="field">
-              <label htmlFor="pay-amount-input">Invoice Amount ({asset})</label>
+        {/* Asset & Amount Selector (when unpaid) */}
+        {!paidMatch && (
+          <div className="grid-2" style={{ gap: 10, marginBottom: 10 }}>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="pay-amount-input">Amount ({asset})</label>
               <input
                 id="pay-amount-input"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                disabled={Boolean(paidMatch) || Boolean(busyMode)}
+                disabled={Boolean(busyMode)}
               />
             </div>
-
-            <div className="kv-list" style={{ marginTop: 10 }}>
-              <div className="kv">
-                <span className="kv-label">Settlement Asset (SAC)</span>
-                <span className="mono">
-                  {assetInfo.name} · {assetInfo.contractId.slice(0, 8)}...
-                  {assetInfo.contractId.slice(-6)}
-                </span>
-              </div>
-              <div className="kv">
-                <span className="kv-label">CAP-0084 Muxed Destination (W…)</span>
-                <span className="mono" style={{ wordBreak: "break-all" }}>
-                  {resolved.wAddress}
-                </span>
-              </div>
-              <div className="kv">
-                <span className="kv-label">Base Vendor Contract (C…)</span>
-                <a
-                  className="explorer-link"
-                  href={`${EXPLORER}/contract/${resolved.baseContract}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {resolved.baseContract.slice(0, 10)}...
-                  {resolved.baseContract.slice(-8)} <ExternalLink size={12} />
-                </a>
-              </div>
-            </div>
-
-            {statusMsg && (
-              <div className="kv" style={{ marginTop: 14 }}>
-                <span className="kv-label" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-                  <Loader2 size={14} className="spin" /> Processing on Stellar Testnet
-                </span>
-                <span className="mono">{statusMsg}</span>
-              </div>
-            )}
-
-            {errorMsg && (
-              <div className="badge red" style={{ marginTop: 14, display: "inline-block" }}>
-                {errorMsg}
-              </div>
-            )}
-
-            {paidMatch ? (
-              <div className="kv-list" style={{ marginTop: 18 }}>
-                <div className="kv" style={{ borderColor: "rgba(74,222,128,0.45)" }}>
-                  <span className="kv-label" style={{ color: "#86efac" }}>
-                    <CheckCircle2
-                      size={14}
-                      style={{ verticalAlign: "middle", marginRight: 6 }}
-                    />
-                    Reconciled On-Chain Event
-                  </span>
-                  <span className="badge green">
-                    {paidMatch.amount} {asset} · to_muxed_id={paidMatch.toMuxedId}
-                    {paidMatch.ledger ? ` · Ledger #${paidMatch.ledger}` : ""}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="kv-label">Payer</span>
-                  <span className="mono">
-                    {paidMatch.from.slice(0, 10)}...{paidMatch.from.slice(-8)}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="kv-label">Stellar Expert Receipt</span>
-                  <a
-                    className="explorer-link"
-                    href={`${EXPLORER}/tx/${paidMatch.txHash}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {paidMatch.txHash.slice(0, 14)}...{paidMatch.txHash.slice(-8)}{" "}
-                    <ExternalLink size={13} />
-                  </a>
-                </div>
-              </div>
-            ) : (
-              <div className="cta-row" style={{ marginTop: 20 }}>
-                <button
-                  className="btn-primary-pill"
-                  disabled={Boolean(busyMode)}
-                  onClick={() => handlePayWithExternalCustomer()}
-                >
-                  {busyMode === "external"
-                    ? `Paying ${amount} ${asset}…`
-                    : `Pay ${amount} ${asset} (External Customer Wallet)`}
-                  <span className="btn-plus-disc" aria-hidden="true">
-                    {busyMode === "external" ? (
-                      <Loader2 size={14} className="spin" />
-                    ) : (
-                      <Plus size={15} strokeWidth={2.5} />
-                    )}
-                  </span>
-                </button>
-
-                <button
-                  className="btn-glass-pill"
-                  disabled={Boolean(busyMode)}
-                  onClick={() => handlePayWithFreighter()}
-                >
-                  {busyMode === "freighter" ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : (
-                    <Wallet size={15} />
-                  )}
-                  Pay With Varial / Freighter
-                </button>
-
-                {session && (
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>Settlement Asset</label>
+              <div className="segmented-bar" style={{ height: 42 }}>
+                {(["USDC", "XLM"] as QuasarAssetCode[]).map((code) => (
                   <button
-                    className="btn-glass-pill"
-                    disabled={Boolean(busyMode)}
-                    onClick={() => handlePayWithQuasarVault()}
+                    key={code}
+                    type="button"
+                    style={{ flex: 1, justifyContent: "center" }}
+                    className={`segmented-btn ${asset === code ? "active" : ""}`}
+                    onClick={() => setAsset(code)}
                   >
-                    {busyMode === "vault" && <Loader2 size={14} className="spin" />}
-                    Pay From My Quasar Vault
+                    {code}
                   </button>
-                )}
+                ))}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Destination Details */}
+        <div className="kv-list" style={{ marginTop: 10 }}>
+          <div className="kv">
+            <span className="kv-label">CAP-0084 W… Address</span>
+            <span className="mono">
+              {resolved.wAddress.slice(0, 14)}…{resolved.wAddress.slice(-10)}
+            </span>
+          </div>
+          <div className="kv">
+            <span className="kv-label">Settlement SAC</span>
+            <span className="mono">
+              {assetInfo.name} ({assetInfo.contractId.slice(0, 6)}…
+              {assetInfo.contractId.slice(-5)})
+            </span>
+          </div>
+        </div>
+
+        {statusMsg && (
+          <div className="kv" style={{ marginTop: 12, borderColor: "rgba(56,189,248,0.35)" }}>
+            <span className="kv-label" style={{ display: "inline-flex", gap: 7, alignItems: "center", color: "#38bdf8" }}>
+              <Loader2 size={14} className="spin" /> Settling
+            </span>
+            <span className="mono">{statusMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="badge red" style={{ marginTop: 12, display: "inline-block" }}>
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Paid Confirmation OR Action Buttons */}
+        {paidMatch ? (
+          <div className="kv-list" style={{ marginTop: 16 }}>
+            <div
+              className="kv"
+              style={{
+                borderColor: "rgba(74,222,128,0.48)",
+                background: "rgba(74,222,128,0.08)",
+              }}
+            >
+              <span className="kv-label" style={{ color: "#86efac", fontWeight: 600 }}>
+                <CheckCircle2
+                  size={15}
+                  style={{ verticalAlign: "middle", marginRight: 6 }}
+                />
+                Reconciled On-Chain Event
+              </span>
+              <span className="badge green">
+                {paidMatch.amount} {asset} · to_muxed_id={paidMatch.toMuxedId}
+                {paidMatch.ledger ? ` · #${paidMatch.ledger}` : ""}
+              </span>
+            </div>
+            <div className="kv">
+              <span className="kv-label">Stellar Expert Receipt</span>
+              <a
+                className="explorer-link"
+                href={`${EXPLORER}/tx/${paidMatch.txHash}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {paidMatch.txHash.slice(0, 12)}…{paidMatch.txHash.slice(-8)}{" "}
+                <ExternalLink size={12} />
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              marginTop: 18,
+            }}
+          >
+            <button
+              className="btn-primary-pill"
+              style={{ width: "100%", justifyContent: "space-between" }}
+              disabled={Boolean(busyMode)}
+              onClick={() => handlePayWithFreighter()}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                {busyMode === "freighter" ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Wallet size={15} />
+                )}
+                Pay With Varial / Freighter
+              </span>
+              <span className="btn-plus-disc" aria-hidden="true">
+                <Plus size={14} strokeWidth={2.5} />
+              </span>
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              style={{ width: "100%", justifyContent: "center" }}
+              disabled={Boolean(busyMode)}
+              onClick={() => handlePayWithExternalCustomer()}
+            >
+              {busyMode === "external" && <Loader2 size={14} className="spin" />}
+              {busyMode === "external"
+                ? `Paying ${amount} ${asset}…`
+                : `Pay ${amount} ${asset} (External Customer Wallet)`}
+            </button>
+
+            {session && (
+              <button
+                className="btn-glass-pill"
+                style={{ width: "100%", justifyContent: "center" }}
+                disabled={Boolean(busyMode)}
+                onClick={() => handlePayWithQuasarVault()}
+              >
+                {busyMode === "vault" && <Loader2 size={14} className="spin" />}
+                Pay From My Demo Sandbox Vault
+              </button>
             )}
           </div>
+        )}
 
-          {/* RIGHT: SCANNABLE QR & SHAREABLE LINKS */}
-          <div className="panel" style={{ textAlign: "center" }}>
-            <div className="panel-header" style={{ justifyContent: "space-between" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <QrCode size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Scan or Share Payment Link
-                </h2>
-              </div>
-              <span className="badge">{asset} · CAP-0084</span>
-            </div>
+        {/* Footer Utility Actions */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: "1px solid var(--border)",
+          }}
+        >
+          <button type="button" className="preset-chip" onClick={handleCopyLink}>
+            {copiedUrl ? <ClipboardCheck size={12} /> : <Copy size={12} />}
+            {copiedUrl ? "Copied Checkout Link" : "Copy Checkout Link"}
+          </button>
 
-            <div style={{ margin: "20px 0 18px" }}>
-              <QrCodeSvg value={shareUrl} size={200} />
-            </div>
-
-            <p className="body-text" style={{ marginBottom: 16 }}>
-              Share this checkout URL with any B2B customer. No extra smart
-              contract deployment is needed—funds settle into the shared vendor
-              contract tagged with <code>to_muxed_id={resolved.virtualId.toString()}</code>.
-            </p>
-
-            <div className="cta-row" style={{ justifyContent: "center" }}>
-              <button className="btn-glass-pill" onClick={handleCopyLink}>
-                {copiedUrl ? <ClipboardCheck size={15} /> : <Copy size={15} />}
-                {copiedUrl ? "Copied Checkout Link" : "Copy Checkout Link"}
-              </button>
-
-              {auditorVault && (
-                <a
-                  className="btn-glass-pill"
-                  href={`/proofs?vault=${encodeURIComponent(auditorVault)}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    window.history.pushState(
-                      {},
-                      "",
-                      `/proofs?vault=${encodeURIComponent(auditorVault)}`
-                    );
-                    onNavigate("/proofs");
-                  }}
-                >
-                  Read-Only Auditor View <ExternalLink size={14} />
-                </a>
-              )}
-            </div>
-          </div>
+          {auditorVault && (
+            <a
+              className="preset-chip"
+              href={`/proofs?vault=${encodeURIComponent(auditorVault)}`}
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState(
+                  {},
+                  "",
+                  `/proofs?vault=${encodeURIComponent(auditorVault)}`
+                );
+                onNavigate("/proofs");
+              }}
+            >
+              Read-Only Auditor View <ExternalLink size={12} />
+            </a>
+          )}
         </div>
       </div>
     </main>

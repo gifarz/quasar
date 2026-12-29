@@ -16,6 +16,10 @@ import { DeploymentManifest } from "../pages/ProofsPage";
 
 const EXPLORER = "https://stellar.expert/explorer/testnet";
 
+/**
+ * Compact single-row workspace utility bar mounted across console routes
+ * (keeps `id="tour-deploy"` intact for Judge Tour spotlighting).
+ */
 export const LiveVaultBar: React.FC<{
   deployment: DeploymentManifest | null;
 }> = ({ deployment }) => {
@@ -51,26 +55,21 @@ export const LiveVaultBar: React.FC<{
   }, [busyStep, busySince]);
 
   return (
-    <div id="tour-deploy" className="panel tour-target" style={{ marginBottom: 24 }}>
-      <div
-        className="panel-header"
-        style={{ marginBottom: session || busyStep || lastError ? 12 : 0 }}
-      >
+    <div id="tour-deploy" className="vault-bar tour-target">
+      <div className="vault-bar-row">
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 10,
+            gap: 8,
             flexWrap: "wrap",
           }}
         >
-          <Sparkles size={17} color="#ffffff" />
-          <span className="card-title" style={{ marginBottom: 0 }}>
-            {session
-              ? "Your Persistent Live Testnet Vault"
-              : "Live Stellar Testnet Sandbox"}
-          </span>
-          {session && (
+          <Sparkles size={15} color="#38bdf8" />
+          <strong style={{ fontSize: "0.86rem" }}>
+            {session ? "Personal Testnet Vault" : "Live Testnet Sandbox"}
+          </strong>
+          {session ? (
             <>
               <span className="badge green">{session.balanceUsdc} USDC</span>
               <span className="badge green">{session.balanceXlm} XLM</span>
@@ -80,12 +79,20 @@ export const LiveVaultBar: React.FC<{
                 Agent {session.agentGranted ? "ACTIVE" : "REVOKED"}
               </span>
               {session.passkey && (
-                <span className="badge">Passkey ({session.passkey.mode})</span>
+                <span className="badge telemetry">
+                  Passkey ({session.passkey.mode})
+                </span>
               )}
               {session.delegate && (
-                <span className="badge">P27 Delegate ({session.delegate.mode})</span>
+                <span className="badge telemetry">
+                  P27 ({session.delegate.mode})
+                </span>
               )}
             </>
+          ) : (
+            <span className="mono" style={{ color: "var(--subtle)", fontSize: "0.75rem" }}>
+              50 XLM + 25 Circle USDC · Gasless Fee-Bump
+            </span>
           )}
         </div>
 
@@ -93,7 +100,7 @@ export const LiveVaultBar: React.FC<{
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 10,
+            gap: 8,
             flexWrap: "wrap",
           }}
         >
@@ -102,19 +109,9 @@ export const LiveVaultBar: React.FC<{
               <button
                 key={code}
                 type="button"
-                className="preset-chip"
+                className={`preset-chip ${selectedAsset === code ? "active" : ""}`}
                 onClick={() => setSelectedAsset(code)}
                 title={`Set active treasury asset to ${code}`}
-                style={
-                  selectedAsset === code
-                    ? {
-                        background: "#ffffff",
-                        color: "#000000",
-                        borderColor: "#ffffff",
-                        fontWeight: 600,
-                      }
-                    : undefined
-                }
               >
                 {code}
               </button>
@@ -135,11 +132,8 @@ export const LiveVaultBar: React.FC<{
                 : undefined
             }
           >
-            <Fuel
-              size={12}
-              style={{ verticalAlign: "middle", marginRight: 5 }}
-            />
-            Gasless Relayer: {gaslessEnabled ? "ON" : "OFF"}
+            <Fuel size={12} />
+            Gasless: {gaslessEnabled ? "ON" : "OFF"}
           </button>
 
           {!session ? (
@@ -155,7 +149,7 @@ export const LiveVaultBar: React.FC<{
                 {busyAction === "deploy" ? (
                   <Loader2 size={14} className="spin" />
                 ) : (
-                  <Plus size={15} strokeWidth={2.5} />
+                  <Plus size={14} strokeWidth={2.5} />
                 )}
               </span>
             </button>
@@ -167,8 +161,8 @@ export const LiveVaultBar: React.FC<{
                 target="_blank"
                 rel="noreferrer"
               >
-                {session.accountContractId.slice(0, 8)}...
-                {session.accountContractId.slice(-6)} <ExternalLink size={12} />
+                {session.accountContractId.slice(0, 6)}…
+                {session.accountContractId.slice(-5)} <ExternalLink size={12} />
               </a>
               <button
                 className="preset-chip"
@@ -182,18 +176,8 @@ export const LiveVaultBar: React.FC<{
                 }}
                 title="Copy read-only CFO / Auditor live inspection link (zero keys)"
               >
-                {copiedAuditor ? (
-                  <ClipboardCheck
-                    size={12}
-                    style={{ verticalAlign: "middle", marginRight: 5 }}
-                  />
-                ) : (
-                  <Share2
-                    size={12}
-                    style={{ verticalAlign: "middle", marginRight: 5 }}
-                  />
-                )}
-                {copiedAuditor ? "Copied Auditor Link" : "Auditor Link"}
+                {copiedAuditor ? <ClipboardCheck size={12} /> : <Share2 size={12} />}
+                {copiedAuditor ? "Copied Link" : "Auditor Link"}
               </button>
               <button
                 className="preset-chip"
@@ -209,18 +193,11 @@ export const LiveVaultBar: React.FC<{
                 title="Refresh live balance & spend windows from Soroban RPC"
               >
                 {syncing ? (
-                  <Loader2
-                    size={12}
-                    className="spin"
-                    style={{ verticalAlign: "middle", marginRight: 5 }}
-                  />
+                  <Loader2 size={12} className="spin" />
                 ) : (
-                  <RefreshCw
-                    size={12}
-                    style={{ verticalAlign: "middle", marginRight: 5 }}
-                  />
+                  <RefreshCw size={12} />
                 )}
-                {syncing ? "Syncing…" : "Sync RPC"}
+                {syncing ? "Syncing…" : "Sync"}
               </button>
               <button
                 className="preset-chip"
@@ -228,41 +205,28 @@ export const LiveVaultBar: React.FC<{
                 onClick={() => resetLiveVault()}
                 title="Clear persisted vault and start fresh"
               >
-                <RotateCcw
-                  size={12}
-                  style={{ verticalAlign: "middle", marginRight: 5 }}
-                />
-                New Vault
+                <RotateCcw size={12} />
+                Reset
               </button>
             </>
           )}
         </div>
       </div>
 
-      {!session && !busyStep && (
-        <p className="body-text" style={{ marginTop: 8 }}>
-          Deploy a real <strong>50 XLM + 25 real Circle Testnet USDC</strong>{" "}
-          post-quantum <code>QuasarAccount</code> on Stellar Testnet right from
-          your browser. Your vault persists across reloads and uses our gasless{" "}
-          <code>/api/sponsor</code> Fee-Bump relayer so Passkey, Protocol 27
-          Delegate, <code>W...</code> USDC/XLM invoices, and HTTP 402 MPP
-          channels run live with zero wallet setup.
-        </p>
-      )}
-
       {busyStep && (
         <div
           className="kv"
           style={{
-            borderColor: "rgba(255,255,255,0.28)",
+            marginTop: 10,
+            borderColor: "rgba(56,189,248,0.34)",
             flexDirection: "column",
             alignItems: "stretch",
-            gap: 8,
+            gap: 7,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <span className="kv-label" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <Loader2 size={14} className="spin" />
+            <span className="kv-label" style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "#38bdf8" }}>
+              <Loader2 size={13} className="spin" />
               Live Soroban RPC · {elapsedSec.toFixed(1)}s
             </span>
             <span className="mono" style={{ textAlign: "right" }}>{busyStep}</span>
@@ -292,31 +256,40 @@ export const LiveVaultBar: React.FC<{
         </div>
       )}
 
-      {txHistory.length > 0 && (
-        <div className="kv-list" style={{ marginTop: 12 }}>
-          {txHistory.slice(0, 3).map((t) => (
-            <div className="kv" key={t.hash}>
-              <span className="kv-label" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span>
-                  {t.label} · {t.timestamp}
-                </span>
-                {t.sponsoredBy && (
-                  <span className="badge green" style={{ padding: "2px 8px", fontSize: "0.68rem" }}>
-                    GASLESS FEE-BUMP
-                  </span>
-                )}
+      {txHistory.length > 0 && !busyStep && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+            marginTop: 8,
+            paddingTop: 8,
+            borderTop: "1px solid var(--border)",
+            fontSize: "0.76rem",
+          }}
+        >
+          <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span>Latest: {txHistory[0].label}</span>
+            <span className="mono" style={{ color: "var(--subtle)" }}>
+              {txHistory[0].timestamp}
+            </span>
+            {txHistory[0].sponsoredBy && (
+              <span className="badge green" style={{ padding: "1px 7px", fontSize: "0.66rem" }}>
+                GASLESS
               </span>
-              <a
-                className="explorer-link"
-                href={`${EXPLORER}/tx/${t.hash}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t.hash.slice(0, 10)}...{t.hash.slice(-6)}{" "}
-                <ExternalLink size={12} />
-              </a>
-            </div>
-          ))}
+            )}
+          </span>
+          <a
+            className="explorer-link"
+            href={`${EXPLORER}/tx/${txHistory[0].hash}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {txHistory[0].hash.slice(0, 10)}…{txHistory[0].hash.slice(-6)}{" "}
+            <ExternalLink size={12} />
+          </a>
         </div>
       )}
     </div>

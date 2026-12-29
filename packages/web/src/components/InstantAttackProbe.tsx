@@ -445,20 +445,20 @@ export const InstantAttackProbe: React.FC<{
     >
       <div className="panel-header">
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <ShieldAlert size={18} color="#4ade80" />
+          <ShieldAlert size={18} color="#38bdf8" />
           <h2 className="card-title" style={{ marginBottom: 0 }}>
             Zero-Wait Live Testnet RPC Firewall Replay (No Wallet · ~1s)
           </h2>
           {liveOraclePrice !== null && (
-            <span className="badge green">
+            <span className="badge telemetry">
               Live Reflector XLM = ${liveOraclePrice.toFixed(4)}
             </span>
           )}
           {ledgerSeq !== null && (
-            <span className="badge">Ledger #{ledgerSeq.toLocaleString()}</span>
+            <span className="badge telemetry">Ledger #{ledgerSeq.toLocaleString()}</span>
           )}
         </div>
-        <span className="badge green">
+        <span className={`badge ${totalMs !== null ? "green" : "telemetry"}`}>
           {totalMs !== null
             ? `5/5 Real RPC Proofs in ${totalMs} ms`
             : "Live Soroban simulateTransaction"}

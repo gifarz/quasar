@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import {
-  ArrowLeft,
+  ChevronDown,
   ExternalLink,
   Fingerprint,
   KeyRound,
@@ -35,10 +35,7 @@ function toHex(bytes: Uint8Array, limit = 24): string {
   return bytes.length > limit ? `${hex}... (${bytes.length} bytes)` : hex;
 }
 
-export const GuardianPage: React.FC<GuardianPageProps> = ({
-  onNavigate,
-  deployment,
-}) => {
+export const GuardianPage: React.FC<GuardianPageProps> = ({ deployment }) => {
   const {
     session,
     vaultOnChainState,
@@ -56,12 +53,8 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     unfreezeVaultOnChain,
   } = useSandbox();
 
-  const activeState =
-    selectedAsset === "USDC" && usdcVaultOnChainState
-      ? usdcVaultOnChainState
-      : vaultOnChainState;
-  const payAmtLabel = selectedAsset === "USDC" ? "0.50 USDC" : "0.25 XLM";
-
+  const [activePreset, setActivePreset] =
+    useState<TreasuryPresetId>("startup-ai");
   const [liveTxHash, setLiveTxHash] = useState<string | null>(null);
   const [liveTxLabel, setLiveTxLabel] = useState<string>("");
 
@@ -78,6 +71,50 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     signMs: number;
     valid: boolean;
   } | null>(null);
+
+  const activeState =
+    selectedAsset === "USDC" && usdcVaultOnChainState
+      ? usdcVaultOnChainState
+      : vaultOnChainState;
+  const isFrozen = Boolean(
+    vaultOnChainState?.isFrozen || usdcVaultOnChainState?.isFrozen
+  );
+  const payAmtLabel = selectedAsset === "USDC" ? "0.50 USDC" : "0.25 XLM";
+
+  // Unified KPI calculations
+  const usdcNum = session ? Number(session.balanceUsdc) : 50.0;
+  const xlmNum = session ? Number(session.balanceXlm) : 46.5;
+  const estUsdTotal = (usdcNum + xlmNum * 0.115).toFixed(2);
+
+  const usdSpent = activeState
+    ? Number(activeState.operatorUsdWindow.spent) / 1e7
+    : 0.0577;
+  const usdCap =
+    activeState?.operatorUsdCap !== undefined &&
+    activeState?.operatorUsdCap !== null
+      ? Number(activeState.operatorUsdCap) / 1e7
+      : 50.0;
+  const usdPct = usdCap > 0 ? Math.min(100, (usdSpent / usdCap) * 100) : 0;
+  const usdBarTone = usdPct >= 100 ? "red" : usdPct >= 75 ? "amber" : "";
+
+  const opSpent = activeState
+    ? Number(activeState.operatorWindow.spent) / 1e7
+    : 0;
+  const opCap = activeState?.operatorLimit
+    ? Number(activeState.operatorLimit.maxPerWindow) / 1e7
+    : 15;
+  const opPct = opCap > 0 ? Math.min(100, (opSpent / opCap) * 100) : 0;
+
+  const agSpent = activeState?.agentSession
+    ? Number(activeState.agentSession.window.spent) / 1e7
+    : 0;
+  const agCap = activeState?.agentSession
+    ? Number(activeState.agentSession.limit.maxPerWindow) / 1e7
+    : 20;
+  const agPct = agCap > 0 ? Math.min(100, (agSpent / agCap) * 100) : 0;
+
+  const activeSignersCount =
+    1 + (session?.passkey ? 1 : 0) + (session?.delegate ? 1 : 0);
 
   function parsePayload(): Uint8Array {
     const clean = payloadHex
@@ -124,443 +161,328 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
     setPqSig({ ...pqSig, signature: corrupted, valid });
   }
 
-  const opSpent = activeState
-    ? Number(activeState.operatorWindow.spent) / 1e7
-    : 0;
-  const opCap = activeState?.operatorLimit
-    ? Number(activeState.operatorLimit.maxPerWindow) / 1e7
-    : 15;
-  const opPct = opCap > 0 ? Math.min(100, (opSpent / opCap) * 100) : 0;
-
-  const agSpent = activeState?.agentSession
-    ? Number(activeState.agentSession.window.spent) / 1e7
-    : 0;
-  const agCap = activeState?.agentSession
-    ? Number(activeState.agentSession.limit.maxPerWindow) / 1e7
-    : 20;
-  const agPct = agCap > 0 ? Math.min(100, (agSpent / agCap) * 100) : 0;
+  const PRESETS: { id: TreasuryPresetId; label: string; spec: string }[] = [
+    { id: "startup-ai", label: "Startup AI Team", spec: "$50 Op · $5 Agent" },
+    { id: "b2b-clearing", label: "SaaS Clearinghouse", spec: "$100 Op · $20 Agent" },
+    { id: "dao-cold-hot", label: "DAO Cold-Hot", spec: "$10 Op · $2 Agent" },
+  ];
 
   return (
-    <main id="main-content" className="page-wrap">
-      <div className="container">
-        <button className="back-btn" onClick={() => onNavigate("/")}>
-          <ArrowLeft size={16} /> Back to Overview
-        </button>
+    <main id="main-content" className="console-content">
+      <div className="page-header">
+        <div className="eyebrow">
+          <span className="eyebrow-ring" />
+          CAP-0087 ML-DSA-65 · Reflector SEP-40 · RP-Bound Passkeys &amp; P27
+        </div>
+        <h1 className="page-heading">Treasury &amp; Policy</h1>
+        <p className="body-text" style={{ maxWidth: 680 }}>
+          Institutional multi-asset treasury (Circle USDC + XLM) governed by a
+          post-quantum ML-DSA-65 root key with real-time Reflector USD limits
+          and 1-tap emergency freeze.
+        </p>
+      </div>
 
-        <div className="page-header">
-          <div className="eyebrow">
-            <span className="eyebrow-ring" />
-            CAP-0087 ML-DSA-65 · WebAuthn Passkeys · Protocol 27 Delegation
+      <LiveVaultBar deployment={deployment} />
+
+      {/* ZONE 1: WALLETWISE 4-KPI BENTO STRIP */}
+      <section className="kpi-bento" aria-label="Treasury KPIs">
+        <div className="kpi-card">
+          <div className="kpi-label">
+            <span>Treasury Balance</span>
+            <span className="badge telemetry" style={{ padding: "2px 7px", fontSize: "0.66rem" }}>
+              {session ? "LIVE" : "REF v3"}
+            </span>
           </div>
-          <h1 className="page-heading">Guardian Vault, Passkeys & P27</h1>
-          <p className="lead">
-            Anchor treasury governance in NIST FIPS 204 ML-DSA-65 lattice
-            cryptography while empowering daily operations with hardware
-            WebAuthn Passkeys and Protocol 27 delegated Stellar wallets.
-          </p>
+          <div className="kpi-value">${estUsdTotal}</div>
+          <div className="kpi-sub">
+            {usdcNum.toFixed(2)} USDC · {xlmNum.toFixed(2)} XLM
+          </div>
         </div>
 
-        <LiveVaultBar deployment={deployment} />
-
-        {!session && (
-          <InstantAttackProbe
-            featuredVaultId={deployment?.contracts.quasarAccount}
-            compact
-          />
-        )}
-
-        {/* VISUAL 3-TIER LIVE ON-CHAIN AUTHORITY & ROLLING WINDOW METER */}
-        {session && activeState && (
-          <div className="panel" style={{ marginBottom: 24 }}>
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Shield size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Live On-Chain 3-Tier Authority ({selectedAsset} SAC)
-                </h2>
-              </div>
-              <span className={`badge ${activeState.isFrozen ? "red" : "green"}`}>
-                {activeState.isFrozen
-                  ? "FROZEN · CIRCUIT BREAKER ACTIVE"
-                  : "ACTIVE · SOROBAN PERSISTENT STORAGE"}
-              </span>
-            </div>
-
-            <div className="grid-3" style={{ marginTop: 14 }}>
-              <div className="card" style={{ padding: 18 }}>
-                <span className="step-num">TIER 1 · GUARDIAN</span>
-                <h3 className="card-title">ML-DSA-65 Lattice Root</h3>
-                <p className="mono" style={{ color: "var(--muted)", marginTop: 6 }}>
-                  Key Size: {activeState.guardianBytes} bytes
-                  <br />
-                  SHA-256: {activeState.guardianSha256Hex.slice(0, 16)}...
-                  <br />
-                  Oracle: {activeState.oracle ? `Reflector SEP-40 (${selectedAsset}) LIVE` : "Optional (apply preset)"}
-                </p>
-              </div>
-
-              <div className="card" style={{ padding: 18 }}>
-                <span className="step-num">TIER 2 · OPERATOR ({selectedAsset})</span>
-                <h3 className="card-title">
-                  Passkey / P27 Rolling Cap
-                </h3>
-                <div className="progress-track" style={{ margin: "10px 0 8px" }}>
-                  <div
-                    className="progress-fill"
-                    style={{ width: `${opPct}%` }}
-                  />
-                </div>
-                <p className="mono" style={{ color: "var(--muted)" }}>
-                  {opSpent.toFixed(2)} / {opCap.toFixed(2)} {selectedAsset} used (
-                  {activeState.operatorLimit
-                    ? `${(
-                        Number(activeState.operatorLimit.maxPerTx) / 1e7
-                      ).toFixed(1)} ${selectedAsset}/tx`
-                    : "unconfigured"}
-                  )
-                  {activeState.operatorUsdCap !== null && (
-                    <>
-                      <br />
-                      USD Guard: $
-                      {(Number(activeState.operatorUsdWindow.spent) / 1e7).toFixed(3)}{" "}
-                      / ${(Number(activeState.operatorUsdCap) / 1e7).toFixed(2)}
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <div className="card" style={{ padding: 18 }}>
-                <span className="step-num">TIER 3 · AI AGENT ({selectedAsset})</span>
-                <h3 className="card-title">Scoped Firewall Window</h3>
-                <div className="progress-track" style={{ margin: "10px 0 8px" }}>
-                  <div
-                    className="progress-fill"
-                    style={{ width: `${agPct}%` }}
-                  />
-                </div>
-                <p className="mono" style={{ color: "var(--muted)" }}>
-                  {activeState.agentSession
-                    ? `${agSpent.toFixed(2)} / ${agCap.toFixed(2)} ${selectedAsset} · ${activeState.agentSession.recipients.length} allowlisted`
-                    : "REVOKED BY KILL SWITCH"}
-                  {activeState.agentUsdCap !== undefined &&
-                    activeState.agentUsdCap !== null && (
-                      <>
-                        <br />
-                        USD Guard: $
-                        {(
-                          Number(activeState.agentUsdWindow?.spent ?? 0n) / 1e7
-                        ).toFixed(3)}{" "}
-                        / ${(Number(activeState.agentUsdCap) / 1e7).toFixed(2)}
-                      </>
-                    )}
-                </p>
-              </div>
-            </div>
+        <div className="kpi-card">
+          <div className="kpi-label">
+            <span>24h SEP-40 USD Cap</span>
+            <span className="mono" style={{ color: "#38bdf8", fontSize: "0.7rem" }}>
+              Reflector
+            </span>
           </div>
-        )}
+          <div className="kpi-value">
+            ${usdSpent.toFixed(2)}{" "}
+            <span style={{ fontSize: "0.85rem", color: "var(--subtle)", fontWeight: 500 }}>
+              / ${usdCap.toFixed(0)}
+            </span>
+          </div>
+          <div className="progress-track" style={{ margin: "2px 0" }}>
+            <div
+              className={`progress-fill ${usdBarTone}`}
+              style={{ width: `${Math.max(usdSpent > 0 ? 4 : 0, usdPct)}%` }}
+            />
+          </div>
+          <div className="kpi-sub">
+            {activeState?.oracle
+              ? `Fail-closed ${selectedAsset} oracle bound`
+              : "Apply preset below to bind oracle"}
+          </div>
+        </div>
 
-        {/* ONE-CLICK TREASURY POLICY PRESETS (SEP-40 ORACLE) & EMERGENCY CIRCUIT BREAKER */}
-        <div className="grid-2" style={{ marginTop: 0, marginBottom: 24 }}>
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Sliders size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  One-Click Treasury Policy Presets
-                </h2>
-              </div>
-              <span className="badge">Reflector SEP-40 USD Guard</span>
-            </div>
+        <div className="kpi-card">
+          <div className="kpi-label">
+            <span>Guardian Root</span>
+            <span className="badge" style={{ padding: "2px 7px", fontSize: "0.66rem" }}>
+              FIPS 204
+            </span>
+          </div>
+          <div className="kpi-value" style={{ fontSize: "1.25rem" }}>
+            ML-DSA-65
+          </div>
+          <div className="kpi-sub">
+            {activeState
+              ? `1,952B · ${activeState.guardianSha256Hex.slice(0, 12)}…`
+              : "1,952B key · Guardian-only unfreeze"}
+          </div>
+        </div>
 
-            <p className="body-text">
-              Apply an institutional policy profile signed by your ML-DSA-65
-              Guardian. Each preset binds the live Reflector Testnet SEP-40
-              price oracle and enforces real-time USD rolling caps inside{" "}
-              <code>__check_auth</code> (fail-closed if stale).
-            </p>
+        <div className="kpi-card">
+          <div className="kpi-label">
+            <span>Firewall Posture</span>
+            <span
+              className={`badge ${isFrozen ? "red" : "green"}`}
+              style={{ padding: "2px 7px", fontSize: "0.66rem" }}
+            >
+              {isFrozen ? "FROZEN" : "ARMED"}
+            </span>
+          </div>
+          <div className="kpi-value" style={{ fontSize: "1.25rem" }}>
+            {isFrozen ? "Halted" : "Unfrozen"}
+          </div>
+          <div className="kpi-sub">
+            {activeSignersCount} operator signer{activeSignersCount > 1 ? "s" : ""} ·{" "}
+            {session ? (session.agentGranted ? "2 agents active" : "agent revoked") : "v3 ready"}
+          </div>
+        </div>
+      </section>
 
-            <div className="cta-row" style={{ marginTop: 16 }}>
-              {(
-                [
-                  {
-                    id: "startup-ai" as TreasuryPresetId,
-                    label: "Startup AI Eng ($50 Op / $5 Agent)",
-                  },
-                  {
-                    id: "b2b-clearing" as TreasuryPresetId,
-                    label: "B2B W… Clearing ($100 Op / $20 Agent)",
-                  },
-                  {
-                    id: "dao-cold-hot" as TreasuryPresetId,
-                    label: "DAO Cold-Hot ($10 Op / $2 Agent)",
-                  },
-                ] as const
-              ).map((preset) => (
+      {/* ZONE 2: POLICY PRESETS & 3-TIER AUTHORITY ROW */}
+      <section className="panel" style={{ marginBottom: 18 }}>
+        <div className="panel-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+            <Sliders size={17} color="#38bdf8" />
+            <h2 className="card-title" style={{ marginBottom: 0 }}>
+              Policy Presets &amp; 3-Tier Authority ({selectedAsset} SAC)
+            </h2>
+          </div>
+
+          <div className="segmented-bar" role="group" aria-label="Treasury policy presets">
+            {PRESETS.map((p) => {
+              const isBusy = busyAction === `preset-${p.id}`;
+              return (
                 <button
-                  key={preset.id}
-                  className="btn-glass-pill"
+                  key={p.id}
+                  type="button"
+                  className={`segmented-btn ${activePreset === p.id ? "active" : ""}`}
                   disabled={!session || Boolean(busyStep)}
-                  onClick={() =>
-                    applyTreasuryPresetOnChain(preset.id)
+                  onClick={() => {
+                    setActivePreset(p.id);
+                    applyTreasuryPresetOnChain(p.id)
                       .then((h) => {
-                        setLiveTxLabel(`Applied Policy Preset: ${preset.label}`);
+                        setLiveTxLabel(`Applied Policy Preset: ${p.label} (${p.spec})`);
                         setLiveTxHash(h);
                       })
-                      .catch(() => {})
+                      .catch(() => {});
+                  }}
+                  title={
+                    session
+                      ? `Bind Reflector SEP-40 XLM+USDC oracles & apply ${p.spec}`
+                      : "Deploy a live vault above to apply presets on-chain"
                   }
                 >
-                  {busyAction === `preset-${preset.id}` && (
-                    <Loader2 size={14} className="spin" />
-                  )}
-                  {busyAction === `preset-${preset.id}`
-                    ? "Applying On-Chain…"
-                    : preset.label}
+                  {isBusy && <Loader2 size={13} className="spin" />}
+                  <span>{isBusy ? "Applying…" : p.label}</span>
                 </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Snowflake size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Emergency Vault Circuit Breaker
-                </h2>
-              </div>
-              <span
-                className={`badge ${
-                  vaultOnChainState?.isFrozen ? "red" : "green"
-                }`}
-              >
-                {vaultOnChainState?.isFrozen ? "FROZEN" : "ARMED (UNFROZEN)"}
-              </span>
-            </div>
-
-            <p className="body-text">
-              Any Operator can immediately call <code>freeze()</code> to halt
-              all Operator, Passkey, P27 Delegate, and AI Agent transfers
-              on-chain. Only the post-quantum <strong>ML-DSA-65 Guardian</strong>{" "}
-              can call <code>unfreeze()</code> to resume operations.
-            </p>
-
-            <div className="cta-row" style={{ marginTop: 16 }}>
-              <button
-                className="btn-danger-pill"
-                disabled={
-                  !session ||
-                  Boolean(vaultOnChainState?.isFrozen) ||
-                  Boolean(busyStep)
-                }
-                onClick={() =>
-                  freezeVaultOnChain()
-                    .then((h) => {
-                      setLiveTxLabel("Triggered Emergency Vault Freeze (Operator)");
-                      setLiveTxHash(h);
-                    })
-                    .catch(() => {})
-                }
-              >
-                {busyAction === "vault-freeze" ? (
-                  <Loader2 size={15} className="spin" />
-                ) : (
-                  <Snowflake size={15} />
-                )}
-                {busyAction === "vault-freeze"
-                  ? "Freezing Vault…"
-                  : "Emergency Freeze Vault"}
-              </button>
-
-              <button
-                className="btn-primary-pill"
-                disabled={
-                  !session ||
-                  !vaultOnChainState?.isFrozen ||
-                  Boolean(busyStep)
-                }
-                onClick={() =>
-                  unfreezeVaultOnChain()
-                    .then((h) => {
-                      setLiveTxLabel("Restored Vault via ML-DSA-65 Guardian Unfreeze");
-                      setLiveTxHash(h);
-                    })
-                    .catch(() => {})
-                }
-              >
-                {busyAction === "vault-unfreeze"
-                  ? "Unfreezing (ML-DSA-65)…"
-                  : "Unfreeze Vault (ML-DSA-65)"}
-                <span className="btn-plus-disc" aria-hidden="true">
-                  {busyAction === "vault-unfreeze" ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : (
-                    <Unlock size={14} strokeWidth={2.5} />
-                  )}
-                </span>
-              </button>
-            </div>
+              );
+            })}
           </div>
         </div>
 
-        <div id="tour-passkey" className="grid-2 tour-target" style={{ marginTop: 0, marginBottom: 24 }}>
-          {/* WEBAUTHN PASSKEYS & ML-DSA-65 */}
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Fingerprint size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  WebAuthn Passkeys & ML-DSA-65
-                </h2>
-              </div>
-              <span className="badge">secp256r1 ES256</span>
-            </div>
-
-            <p className="body-text">
-              Register your device TouchID / FaceID / Windows Hello Passkey (or
-              a Web Crypto P-256 Passkey) bound on-chain to exact{" "}
-              <code>rpIdHash</code> + <code>origin</code> + <code>UV</code> via
-              an ML-DSA-65 Guardian transaction, then execute a live gasless
-              Passkey transfer.
+        <div className="grid-3">
+          <div className="card" style={{ padding: 16 }}>
+            <span className="step-num">TIER 1 · POST-QUANTUM</span>
+            <h3 className="card-title">ML-DSA-65 Guardian</h3>
+            <p className="body-text" style={{ fontSize: "0.84rem" }}>
+              Root authority for policy limits, SEP-40 oracle binding, contract
+              upgrades, and <code>unfreeze()</code>.
             </p>
-
-            <div className="cta-row" style={{ marginTop: 18 }}>
-              <button
-                className="btn-primary-pill"
-                disabled={!session || Boolean(busyStep)}
-                onClick={() =>
-                  registerPasskeyOnChain(true)
-                    .then((h) => {
-                      setLiveTxLabel("Registered Hardware WebAuthn Passkey");
-                      setLiveTxHash(h);
-                    })
-                    .catch(() => {})
-                }
-              >
-                {busyAction === "passkey-hw"
-                  ? "Registering Passkey…"
-                  : "Register Device Passkey"}
-                <span className="btn-plus-disc" aria-hidden="true">
-                  {busyAction === "passkey-hw" ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : (
-                    <Plus size={15} strokeWidth={2.5} />
-                  )}
-                </span>
-              </button>
-
-              <button
-                className="btn-glass-pill"
-                disabled={!session || Boolean(busyStep)}
-                onClick={() =>
-                  registerPasskeyOnChain(false)
-                    .then((h) => {
-                      setLiveTxLabel("Registered Web Crypto P-256 Passkey");
-                      setLiveTxHash(h);
-                    })
-                    .catch(() => {})
-                }
-              >
-                {busyAction === "passkey-sw" && (
-                  <Loader2 size={14} className="spin" />
-                )}
-                {busyAction === "passkey-sw"
-                  ? "Registering P-256…"
-                  : "Register P-256 Passkey"}
-              </button>
-
-              <button
-                className="btn-glass-pill"
-                disabled={!session?.passkey || Boolean(busyStep)}
-                onClick={() =>
-                  payWithPasskeyOnChain(selectedAsset)
-                    .then((h) => {
-                      setLiveTxLabel(`Paid ${payAmtLabel} via WebAuthn Passkey`);
-                      setLiveTxHash(h);
-                    })
-                    .catch(() => {})
-                }
-              >
-                {busyAction === "passkey-pay" && (
-                  <Loader2 size={14} className="spin" />
-                )}
-                {busyAction === "passkey-pay"
-                  ? `Signing ${payAmtLabel}…`
-                  : `Pay ${payAmtLabel} With Passkey`}
-              </button>
-
-              <button
-                className="btn-glass-pill"
-                disabled={!session || Boolean(busyStep)}
-                onClick={() =>
-                  rotateLimitWithGuardianOnChain()
-                    .then((h) => {
-                      setLiveTxLabel("Raised Operator Cap to 20 XLM (ML-DSA-65)");
-                      setLiveTxHash(h);
-                    })
-                    .catch(() => {})
-                }
-              >
-                {busyAction === "raise-cap" && (
-                  <Loader2 size={14} className="spin" />
-                )}
-                {busyAction === "raise-cap"
-                  ? "Signing ML-DSA-65…"
-                  : "Raise Cap (ML-DSA-65)"}
-              </button>
-            </div>
-
-            {!session && (
-              <div className="inline-hint">
-                <span>Deploy a live Testnet vault above to enable Passkeys.</span>
-                <button
-                  type="button"
-                  className="preset-chip"
-                  onClick={() =>
-                    document
-                      .getElementById("tour-deploy")
-                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
-                  }
-                >
-                  Jump to Deploy
-                </button>
-              </div>
-            )}
+            <p className="mono" style={{ color: "var(--subtle)", marginTop: 10 }}>
+              {activeState
+                ? `SHA-256: ${activeState.guardianSha256Hex.slice(0, 14)}…`
+                : "CAP-0087 · 3,309B signature"}
+            </p>
           </div>
 
-          {/* PROTOCOL 27 DELEGATED AUTH (VARIAL / FREIGHTER OR INSTANT G... WALLET) */}
-          <div className="panel">
-            <div className="panel-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Link2 size={18} color="#ffffff" />
-                <h2 className="card-title" style={{ marginBottom: 0 }}>
-                  Protocol 27 Wallet Delegation
-                </h2>
-              </div>
-              <span className="badge">CAP-71-01 Zipper</span>
+          <div className="card" style={{ padding: 16 }}>
+            <span className="step-num">TIER 2 · DAILY OPS</span>
+            <h3 className="card-title">RP Passkey + P27 Delegate</h3>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${opPct}%` }} />
+            </div>
+            <p className="mono" style={{ color: "var(--muted)" }}>
+              {opSpent.toFixed(2)} / {opCap.toFixed(2)} {selectedAsset} window
+            </p>
+            <p className="mono" style={{ color: "var(--subtle)", marginTop: 4 }}>
+              Can transfer within caps, <code>revoke_agent</code> &amp;{" "}
+              <code>freeze()</code>
+            </p>
+          </div>
+
+          <div className="card" style={{ padding: 16 }}>
+            <span className="step-num">TIER 3 · AI AGENTS</span>
+            <h3 className="card-title">Scoped Spend Firewall</h3>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${agPct}%` }} />
+            </div>
+            <p className="mono" style={{ color: "var(--muted)" }}>
+              {activeState?.agentSession
+                ? `${agSpent.toFixed(2)} / ${agCap.toFixed(2)} ${selectedAsset} · ${activeState.agentSession.recipients.length} allowlisted`
+                : session && !session.agentGranted
+                ? "REVOKED BY KILL SWITCH"
+                : `0.00 / 20.00 ${selectedAsset} · Allowlist + USD cap`}
+            </p>
+            <p className="mono" style={{ color: "var(--subtle)", marginTop: 4 }}>
+              Single token · W… de-mux · Anti-smuggling
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* ZONE 3: INTERACTIVE SIGNING & EMERGENCY CONTROLS (id="tour-passkey") */}
+      <section
+        id="tour-passkey"
+        className="grid-2 tour-target"
+        style={{ marginBottom: 18 }}
+      >
+        {/* Left: RP-Bound Passkey & Protocol 27 Delegate Signer Tester */}
+        <div className="panel">
+          <div className="panel-header">
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <Fingerprint size={17} color="#38bdf8" />
+              <h2 className="card-title" style={{ marginBottom: 0 }}>
+                Passkey &amp; Protocol 27 Signer Lab
+              </h2>
+            </div>
+            <span className="badge telemetry">secp256r1 + CAP-71-01</span>
+          </div>
+
+          <p className="body-text" style={{ marginBottom: 12 }}>
+            Register a device or P-256 Passkey (bound on-chain to{" "}
+            <code>rpIdHash</code> + exact <code>origin</code> + <code>UV</code>)
+            or attach a Protocol 27 delegated <code>G…</code> wallet, then
+            execute a live gasless <strong>{payAmtLabel}</strong> transfer.
+          </p>
+
+          <div className="cta-row" style={{ marginTop: 10 }}>
+            <button
+              className="btn-primary-pill"
+              disabled={!session || Boolean(busyStep)}
+              onClick={() =>
+                registerPasskeyOnChain(true)
+                  .then((h) => {
+                    setLiveTxLabel("Registered Hardware WebAuthn Passkey");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              {busyAction === "passkey-hw"
+                ? "Registering Passkey…"
+                : "Register Device Passkey"}
+              <span className="btn-plus-disc" aria-hidden="true">
+                {busyAction === "passkey-hw" ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Plus size={14} strokeWidth={2.5} />
+                )}
+              </span>
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              disabled={!session || Boolean(busyStep)}
+              onClick={() =>
+                registerPasskeyOnChain(false)
+                  .then((h) => {
+                    setLiveTxLabel("Registered Web Crypto P-256 Passkey");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              {busyAction === "passkey-sw" && (
+                <Loader2 size={14} className="spin" />
+              )}
+              {busyAction === "passkey-sw"
+                ? "Registering P-256…"
+                : "Register P-256 Passkey"}
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              disabled={!session?.passkey || Boolean(busyStep)}
+              onClick={() =>
+                payWithPasskeyOnChain(selectedAsset)
+                  .then((h) => {
+                    setLiveTxLabel(`Paid ${payAmtLabel} via WebAuthn Passkey`);
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              {busyAction === "passkey-pay" && (
+                <Loader2 size={14} className="spin" />
+              )}
+              {busyAction === "passkey-pay"
+                ? `Signing ${payAmtLabel}…`
+                : `Pay ${payAmtLabel} With Passkey`}
+            </button>
+          </div>
+
+          <div
+            style={{
+              marginTop: 14,
+              paddingTop: 14,
+              borderTop: "1px solid var(--border)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 7,
+                  fontSize: "0.84rem",
+                  fontWeight: 600,
+                }}
+              >
+                <Link2 size={15} color="#38bdf8" /> Protocol 27 Wallet Delegation
+              </span>
+              {session?.delegate && (
+                <span className="mono" style={{ color: "#86efac", fontSize: "0.75rem" }}>
+                  {session.delegate.address.slice(0, 6)}…
+                  {session.delegate.address.slice(-5)} ({session.delegate.mode})
+                </span>
+              )}
             </div>
 
-            <p className="body-text">
-              Attach an existing classic <code>G...</code> wallet (Varial /
-              Freighter extension, or an instant browser <code>G...</code>{" "}
-              account) as a bounded Operator delegate verified natively via{" "}
-              <code>env.custom_account().delegate_auth()</code>.
-            </p>
-
-            {session?.delegate && (
-              <div className="kv" style={{ marginTop: 14 }}>
-                <span className="kv-label">
-                  Active P27 Delegate ({session.delegate.mode})
-                </span>
-                <span className="mono">
-                  {session.delegate.address.slice(0, 10)}...
-                  {session.delegate.address.slice(-6)}
-                </span>
-              </div>
-            )}
-
-            <div className="cta-row" style={{ marginTop: 18 }}>
+            <div className="cta-row" style={{ marginTop: 8 }}>
               <button
-                className="btn-primary-pill"
+                className="btn-glass-pill"
                 disabled={!session || Boolean(busyStep)}
                 onClick={() =>
                   registerDelegateOnChain(false)
@@ -571,16 +493,10 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                     .catch(() => {})
                 }
               >
-                {busyAction === "delegate-instant"
-                  ? "Registering Delegate…"
-                  : "Register Instant G... Delegate"}
-                <span className="btn-plus-disc" aria-hidden="true">
-                  {busyAction === "delegate-instant" ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : (
-                    <Plus size={15} strokeWidth={2.5} />
-                  )}
-                </span>
+                {busyAction === "delegate-instant" && (
+                  <Loader2 size={14} className="spin" />
+                )}
+                Register Instant G… Delegate
               </button>
 
               <button
@@ -598,9 +514,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 {busyAction === "delegate-ext" && (
                   <Loader2 size={14} className="spin" />
                 )}
-                {busyAction === "delegate-ext"
-                  ? "Connecting Wallet…"
-                  : "Connect Varial / Freighter"}
+                Connect Varial / Freighter
               </button>
 
               <button
@@ -609,7 +523,9 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 onClick={() =>
                   payWithDelegateOnChain(selectedAsset)
                     .then((h) => {
-                      setLiveTxLabel(`Paid ${payAmtLabel} via Protocol 27 AddressWithDelegates`);
+                      setLiveTxLabel(
+                        `Paid ${payAmtLabel} via Protocol 27 AddressWithDelegates`
+                      );
                       setLiveTxHash(h);
                     })
                     .catch(() => {})
@@ -618,34 +534,120 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 {busyAction === "delegate-pay" && (
                   <Loader2 size={14} className="spin" />
                 )}
-                {busyAction === "delegate-pay"
-                  ? "Signing P27 Transfer…"
-                  : `Pay ${payAmtLabel} With P27 Delegate`}
+                Pay {payAmtLabel} With P27 Delegate
               </button>
             </div>
-
-            {!session && (
-              <div className="inline-hint">
-                <span>Deploy a live Testnet vault above to attach a P27 delegate.</span>
-                <button
-                  type="button"
-                  className="preset-chip"
-                  onClick={() =>
-                    document
-                      .getElementById("tour-deploy")
-                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
-                  }
-                >
-                  Jump to Deploy
-                </button>
-              </div>
-            )}
           </div>
+
+          {!session && (
+            <div className="inline-hint">
+              <span>Deploy a live vault in the top bar to sign live Passkey &amp; P27 txs.</span>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() =>
+                  document
+                    .getElementById("tour-deploy")
+                    ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                }
+              >
+                Jump to Deploy
+              </button>
+            </div>
+          )}
         </div>
 
-        {liveTxHash && (
-          <div className="panel" style={{ marginBottom: 24 }}>
-            <div className="kv" style={{ marginTop: 0 }}>
+        {/* Right: Emergency Freeze / Unfreeze & ML-DSA-65 Policy Governance */}
+        <div className="panel">
+          <div className="panel-header">
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <Snowflake size={17} color={isFrozen ? "#f87171" : "#38bdf8"} />
+              <h2 className="card-title" style={{ marginBottom: 0 }}>
+                Emergency Circuit Breaker &amp; Governance
+              </h2>
+            </div>
+            <span className={`badge ${isFrozen ? "red" : "green"}`}>
+              {isFrozen ? "FROZEN" : "ARMED (UNFROZEN)"}
+            </span>
+          </div>
+
+          <p className="body-text">
+            Any Operator can trigger <code>freeze()</code> in 1 click to halt
+            all Operator, Passkey, P27 Delegate, and AI Agent transfers
+            on-chain. Only the post-quantum <strong>ML-DSA-65 Guardian</strong>{" "}
+            can execute <code>unfreeze()</code> or raise rolling spend caps.
+          </p>
+
+          <div className="cta-row" style={{ marginTop: 18 }}>
+            <button
+              className="btn-danger-pill"
+              disabled={!session || isFrozen || Boolean(busyStep)}
+              onClick={() =>
+                freezeVaultOnChain()
+                  .then((h) => {
+                    setLiveTxLabel("Triggered Emergency Vault Freeze (Operator)");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              {busyAction === "vault-freeze" ? (
+                <Loader2 size={14} className="spin" />
+              ) : (
+                <Snowflake size={14} />
+              )}
+              {busyAction === "vault-freeze"
+                ? "Freezing Vault…"
+                : "Emergency Freeze Vault"}
+            </button>
+
+            <button
+              className="btn-primary-pill"
+              disabled={!session || !isFrozen || Boolean(busyStep)}
+              onClick={() =>
+                unfreezeVaultOnChain()
+                  .then((h) => {
+                    setLiveTxLabel("Restored Vault via ML-DSA-65 Guardian Unfreeze");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              {busyAction === "vault-unfreeze"
+                ? "Unfreezing (ML-DSA-65)…"
+                : "Unfreeze Vault (ML-DSA-65)"}
+              <span className="btn-plus-disc" aria-hidden="true">
+                {busyAction === "vault-unfreeze" ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Unlock size={13} strokeWidth={2.5} />
+                )}
+              </span>
+            </button>
+
+            <button
+              className="btn-glass-pill"
+              disabled={!session || Boolean(busyStep)}
+              onClick={() =>
+                rotateLimitWithGuardianOnChain()
+                  .then((h) => {
+                    setLiveTxLabel("Raised Operator Cap to 20 XLM (ML-DSA-65)");
+                    setLiveTxHash(h);
+                  })
+                  .catch(() => {})
+              }
+            >
+              {busyAction === "raise-cap" && (
+                <Loader2 size={14} className="spin" />
+              )}
+              {busyAction === "raise-cap"
+                ? "Signing ML-DSA-65…"
+                : "Raise Cap (ML-DSA-65)"}
+            </button>
+          </div>
+
+          {liveTxHash && (
+            <div className="kv" style={{ marginTop: 16 }}>
               <span className="kv-label">{liveTxLabel}</span>
               <a
                 className="explorer-link"
@@ -653,25 +655,25 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
                 target="_blank"
                 rel="noreferrer"
               >
-                {liveTxHash.slice(0, 14)}...{liveTxHash.slice(-10)}{" "}
-                <ExternalLink size={13} />
+                {liveTxHash.slice(0, 12)}…{liveTxHash.slice(-8)}{" "}
+                <ExternalLink size={12} />
               </a>
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      </section>
 
-        {/* INSTANT BYTE-LEVEL FIPS 204 INSPECTOR */}
-        <div className="panel">
-          <div className="panel-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <KeyRound size={18} color="#ffffff" />
-              <h2 className="card-title" style={{ marginBottom: 0 }}>
-                Instant FIPS 204 ML-DSA-65 Byte Inspector
-              </h2>
-            </div>
-            <span className="badge">1,952B PK · 3,309B Sig</span>
-          </div>
-          <p className="body-text" style={{ marginBottom: 20 }}>
+      {/* ZONE 4: COLLAPSIBLE PROTOCOL DRAWERS (CLOSED BY DEFAULT) */}
+      <details className="proto-drawer">
+        <summary>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+            <KeyRound size={16} color="#38bdf8" />
+            <span>FIPS 204 ML-DSA-65 Byte Inspector (1,952B PK · 3,309B Sig)</span>
+          </span>
+          <ChevronDown size={16} className="drawer-caret" />
+        </summary>
+        <div className="proto-drawer-body">
+          <p className="body-text" style={{ marginBottom: 14 }}>
             Inspect raw lattice key generation, domain-separated signing (
             <code>quasar:guardian:v1</code>), and 1-bit tamper rejection locally
             in milliseconds.
@@ -679,7 +681,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
 
           <div className="field">
             <label htmlFor="payload-input">
-              32 byte Soroban authorization hash (hex)
+              32-byte Soroban authorization hash (hex)
             </label>
             <input
               id="payload-input"
@@ -688,11 +690,11 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
             />
           </div>
 
-          <div className="cta-row" style={{ marginTop: 12 }}>
+          <div className="cta-row" style={{ marginTop: 8 }}>
             <button className="btn-primary-pill" onClick={handleKeygen}>
               Generate ML-DSA-65 Keypair
               <span className="btn-plus-disc" aria-hidden="true">
-                <Plus size={15} strokeWidth={2.5} />
+                <Plus size={14} strokeWidth={2.5} />
               </span>
             </button>
             <button
@@ -707,7 +709,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
               onClick={handleTamper}
               disabled={!pqSig}
             >
-              <ShieldAlert size={15} /> Flip 1 Bit (Tamper Test)
+              <ShieldAlert size={14} /> Flip 1 Bit (Tamper Test)
             </button>
           </div>
 
@@ -740,7 +742,32 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </details>
+
+      <details className="proto-drawer">
+        <summary>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+            <Shield size={16} color="#38bdf8" />
+            <span>Zero-Wait Live Soroban RPC Firewall Probe &amp; Raw Vault State</span>
+          </span>
+          <ChevronDown size={16} className="drawer-caret" />
+        </summary>
+        <div className="proto-drawer-body">
+          <InstantAttackProbe
+            featuredVaultId={deployment?.contracts.quasarAccount}
+            compact
+          />
+          {activeState && (
+            <div className="codebox">
+              {JSON.stringify(
+                activeState,
+                (_, v) => (typeof v === "bigint" ? v.toString() : v),
+                2
+              )}
+            </div>
+          )}
+        </div>
+      </details>
     </main>
   );
 };
