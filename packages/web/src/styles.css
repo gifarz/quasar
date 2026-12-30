@@ -1196,13 +1196,25 @@ details.proto-drawer[open] > summary .drawer-caret {
   font-size: 0.74rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.35;
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-strong);
   color: #ffffff;
+}
+
+/* Short status pills that must never wrap */
+.kpi-label .badge,
+.sidebar-vault-head .badge,
+.agent-card-top .badge,
+.panel-header .badge,
+.hero-preview-card .badge {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .badge.green {
@@ -1282,9 +1294,11 @@ details.proto-drawer[open] > summary .drawer-caret {
 
 .kv {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 14px;
+  gap: 8px 14px;
+  min-width: 0;
   padding: 11px 14px;
   border-radius: 11px;
   background: rgba(255, 255, 255, 0.028);
@@ -1442,9 +1456,9 @@ details.proto-drawer[open] > summary .drawer-caret {
 
 .invoice-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
   padding: 13px 15px;
   border-radius: 12px;
   background: #07080b;
@@ -1456,11 +1470,44 @@ details.proto-drawer[open] > summary .drawer-caret {
   border-color: var(--border-strong);
 }
 
+.invoice-row.paid {
+  border-color: rgba(74, 222, 128, 0.34);
+  border-left: 3px solid rgba(74, 222, 128, 0.75);
+}
+
+.invoice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.invoice-head-text {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.invoice-vendor {
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.invoice-w-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .invoice-meta {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   min-width: 0;
+  width: 100%;
 }
 
 .invoice-actions {
@@ -1468,7 +1515,197 @@ details.proto-drawer[open] > summary .drawer-caret {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+
+/* Live RPC Firewall Probe Results */
+.probe-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.probe-summary-cell {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.probe-summary-num {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.probe-summary-num small {
+  font-size: 0.72rem;
+  color: var(--subtle);
+  font-weight: 500;
+}
+
+.probe-summary-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+
+.probe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.probe-card {
+  position: relative;
+  background: #07080b;
+  border: 1px solid var(--border);
+  border-left: 3px solid rgba(74, 222, 128, 0.7);
+  border-radius: 12px;
+  padding: 13px 15px 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.probe-card.control {
+  border-left-color: rgba(56, 189, 248, 0.75);
+}
+
+.probe-card.fail {
+  border-left-color: rgba(248, 113, 113, 0.85);
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.probe-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.probe-icon {
+  display: inline-grid;
+  place-items: center;
+  margin-top: 2px;
+  color: #4ade80;
   flex-shrink: 0;
+}
+
+.probe-card.control .probe-icon {
+  color: var(--telemetry);
+}
+
+.probe-card.fail .probe-icon {
+  color: var(--red);
+}
+
+.probe-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #ffffff;
+}
+
+.probe-ms {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--subtle);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.probe-verdict {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  max-width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(74, 222, 128, 0.36);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.probe-verdict-tag {
+  padding: 4px 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(74, 222, 128, 0.18);
+  color: #86efac;
+  white-space: nowrap;
+}
+
+.probe-verdict-code {
+  padding: 4px 10px;
+  color: #d1fae5;
+  background: rgba(74, 222, 128, 0.06);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.probe-verdict.control {
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.probe-verdict.control .probe-verdict-tag {
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--telemetry);
+}
+
+.probe-verdict.control .probe-verdict-code {
+  background: rgba(56, 189, 248, 0.06);
+  color: #e0f2fe;
+}
+
+.probe-verdict.fail {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.probe-verdict.fail .probe-verdict-tag {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
+}
+
+.probe-verdict.fail .probe-verdict-code {
+  background: rgba(248, 113, 113, 0.06);
+  color: #fee2e2;
+}
+
+.probe-desc {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.probe-note {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--subtle);
+  overflow-wrap: anywhere;
 }
 
 /* HTTP 402 Latency Benchmark */
@@ -2071,10 +2308,23 @@ details.proto-drawer[open] > summary .drawer-caret {
     font-size: 1.65rem;
   }
 
-  .kv,
-  .invoice-row {
+  .kv {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .probe-summary {
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+
+  .probe-verdict {
+    flex-direction: column;
+    align-self: stretch;
+  }
+
+  .probe-summary-num {
+    font-size: 1rem;
   }
 
   .judge-dock {

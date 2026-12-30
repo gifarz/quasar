@@ -411,31 +411,19 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
               const paid = paidInvoices[inv.id];
 
               return (
-                <div className="invoice-row" key={inv.id}>
+                <div className={`invoice-row ${paid ? "paid" : ""}`} key={inv.id}>
                   <div className="invoice-meta">
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <strong className="mono">INVOICE #{inv.id}</strong>
-                      <span style={{ fontSize: "0.88rem" }}>{inv.vendorDept}</span>
-                      <span className="badge telemetry">
+                    <div className="invoice-head">
+                      <div className="invoice-head-text">
+                        <strong className="mono">INVOICE #{inv.id}</strong>
+                        <span className="invoice-vendor">{inv.vendorDept}</span>
+                      </div>
+                      <span className="badge telemetry" style={{ whiteSpace: "nowrap" }}>
                         {invAmount} {selectedAsset}
                       </span>
                     </div>
                     {wPreview && (
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 6,
-                          marginTop: 3,
-                        }}
-                      >
+                      <div className="invoice-w-line">
                         <span
                           className="mono"
                           style={{ color: "var(--subtle)", fontSize: "0.74rem" }}
@@ -474,11 +462,14 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({
 
                     {paid ? (
                       <>
-                        <span className="badge green">
-                          PAID ({paid.amountXlm} {paid.asset ?? "XLM"}) ·
-                          to_muxed_id={paid.reconciledMuxedId}
-                          {paid.ledger ? ` · #${paid.ledger}` : ""}
-                        </span>
+                        <div className="probe-verdict">
+                          <span className="probe-verdict-tag">PAID</span>
+                          <span className="probe-verdict-code">
+                            {paid.amountXlm} {paid.asset ?? "XLM"} · to_muxed_id=
+                            {paid.reconciledMuxedId}
+                            {paid.ledger ? ` · Ledger #${paid.ledger}` : ""}
+                          </span>
+                        </div>
                         <a
                           className="explorer-link"
                           href={`${EXPLORER}/tx/${paid.txHash}`}

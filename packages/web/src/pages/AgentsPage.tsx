@@ -18,6 +18,7 @@ import {
   Plus,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Zap,
 } from "lucide-react";
 import { RoutePath } from "../components/Navbar";
@@ -589,14 +590,28 @@ export const GET = withQuasarMpp(
           </div>
 
           {wireTrace && (
-            <div className="kv" style={{ borderColor: "rgba(56,189,248,0.32)" }}>
-              <span className="kv-label">
-                Latest HTTP 402 ({wireTrace.latestTrace.escrowMode} ·{" "}
-                {wireTrace.latestTrace.replayStore || "kv"})
-              </span>
-              <span className="badge green">
-                {measuredLabel || "OK"} · {wireTrace.latestTrace.quantumPosture}
-              </span>
+            <div className="probe-card control" style={{ gap: 8 }}>
+              <div className="probe-head">
+                <span className="probe-icon" aria-hidden="true">
+                  <Zap size={15} />
+                </span>
+                <strong className="probe-title">
+                  Latest HTTP 402 Call
+                </strong>
+                <span className="probe-ms">
+                  {wireTrace.latestTrace.escrowMode} ·{" "}
+                  {wireTrace.latestTrace.replayStore || "kv"}
+                </span>
+              </div>
+              <div className="probe-verdict control">
+                <span className="probe-verdict-tag">PAID · 200 OK</span>
+                <span className="probe-verdict-code">
+                  {measuredLabel || "verified"}
+                </span>
+              </div>
+              <p className="probe-note">
+                Posture: {wireTrace.latestTrace.quantumPosture}
+              </p>
             </div>
           )}
         </div>
@@ -645,35 +660,20 @@ export const GET = withQuasarMpp(
               </div>
 
               {attackResults.length > 0 && (
-                <div className="kv-list" style={{ marginTop: 12 }}>
+                <div className="probe-list">
                   {attackResults.map((v) => (
-                    <div
-                      className="kv"
-                      key={v.id}
-                      style={{
-                        flexDirection: "column",
-                        alignItems: "flex-start",
-                        gap: 4,
-                        borderColor: "rgba(74,222,128,0.34)",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: "100%",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <strong>{v.label}</strong>
-                        <span className="badge green">
-                          BLOCKED · {v.expectedGuard}
+                    <div className="probe-card blocked" key={v.id}>
+                      <div className="probe-head">
+                        <span className="probe-icon" aria-hidden="true">
+                          <ShieldCheck size={15} />
                         </span>
+                        <strong className="probe-title">{v.label}</strong>
                       </div>
-                      <span className="mono" style={{ fontSize: "0.73rem", color: "var(--subtle)" }}>
-                        {v.rpcDetail}
-                      </span>
+                      <div className="probe-verdict">
+                        <span className="probe-verdict-tag">BLOCKED</span>
+                        <span className="probe-verdict-code">{v.expectedGuard}</span>
+                      </div>
+                      <p className="probe-note">{v.rpcDetail}</p>
                     </div>
                   ))}
                 </div>

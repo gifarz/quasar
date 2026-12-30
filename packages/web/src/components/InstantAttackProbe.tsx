@@ -524,61 +524,64 @@ export const InstantAttackProbe: React.FC<{
       )}
 
       {outcomes.length > 0 && (
-        <div className="kv-list" style={{ marginTop: 16 }}>
-          {outcomes.map((o) => (
-            <div
-              className="kv"
-              key={o.id}
-              style={{
-                flexDirection: "column",
-                alignItems: "flex-start",
-                gap: 6,
-                borderColor: o.passed
-                  ? o.kind === "control"
-                    ? "rgba(255,255,255,0.22)"
-                    : "rgba(74,222,128,0.34)"
-                  : "rgba(248,113,113,0.45)",
-              }}
-            >
-              <div
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 10,
-                  flexWrap: "wrap",
-                }}
-              >
-                <strong style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  {o.kind === "control" ? (
-                    <CheckCircle2 size={15} color="#4ade80" />
-                  ) : (
-                    <ShieldCheck size={15} color="#4ade80" />
-                  )}
-                  {o.title}
-                </strong>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span className="mono" style={{ fontSize: "0.75rem", color: "var(--subtle)" }}>
-                    {o.ms} ms RPC
-                  </span>
-                  <span className={`badge ${o.passed ? "green" : "red"}`}>
-                    {o.errorBadge}
-                  </span>
-                </div>
-              </div>
-              <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
-                {o.description}
+        <>
+          <div className="probe-summary">
+            <div className="probe-summary-cell">
+              <span className="probe-summary-num" style={{ color: "#86efac" }}>
+                {outcomes.filter((o) => o.kind === "attack" && o.passed).length}/
+                {outcomes.filter((o) => o.kind === "attack").length}
               </span>
-              <span
-                className="mono"
-                style={{ fontSize: "0.74rem", color: "var(--subtle)" }}
-              >
-                {o.diagnosticNote}
-              </span>
+              <span className="probe-summary-label">Attacks Blocked</span>
             </div>
-          ))}
-        </div>
+            <div className="probe-summary-cell">
+              <span className="probe-summary-num">
+                {outcomes.filter((o) => o.kind === "control" && o.passed).length}/
+                {outcomes.filter((o) => o.kind === "control").length}
+              </span>
+              <span className="probe-summary-label">Control Authorized</span>
+            </div>
+            <div className="probe-summary-cell">
+              <span className="probe-summary-num" style={{ color: "var(--telemetry)" }}>
+                {totalMs ?? "–"}
+                <small> ms</small>
+              </span>
+              <span className="probe-summary-label">Total RPC Time</span>
+            </div>
+          </div>
+
+          <div className="probe-list">
+            {outcomes.map((o) => {
+              const [verdict, ...rest] = o.errorBadge.split(" · ");
+              const code = rest.join(" · ");
+              const tone = !o.passed ? "fail" : o.kind === "control" ? "control" : "blocked";
+              return (
+                <div className={`probe-card ${tone}`} key={o.id}>
+                  <div className="probe-head">
+                    <span className="probe-icon" aria-hidden="true">
+                      {o.kind === "control" ? (
+                        <CheckCircle2 size={15} />
+                      ) : o.passed ? (
+                        <ShieldCheck size={15} />
+                      ) : (
+                        <ShieldAlert size={15} />
+                      )}
+                    </span>
+                    <strong className="probe-title">{o.title}</strong>
+                    <span className="probe-ms">{o.ms} ms</span>
+                  </div>
+
+                  <div className={`probe-verdict ${tone}`}>
+                    <span className="probe-verdict-tag">{verdict}</span>
+                    {code && <span className="probe-verdict-code">{code}</span>}
+                  </div>
+
+                  <p className="probe-desc">{o.description}</p>
+                  <p className="probe-note">{o.diagnosticNote}</p>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );
