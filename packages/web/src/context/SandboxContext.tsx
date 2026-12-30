@@ -144,6 +144,7 @@ interface SandboxContextValue {
   provisionLiveVault: (
     deployment: DeploymentManifest | null
   ) => Promise<LiveVaultSession>;
+  topUpLiveVault: (usdcAmount?: string, xlmAmount?: string) => Promise<string>;
   resetLiveVault: () => void;
   refreshBalance: (target?: LiveVaultSession) => Promise<void>;
   registerPasskeyOnChain: (preferHardware: boolean) => Promise<string>;
@@ -354,8 +355,8 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           : null,
         delegate,
-        balanceXlm: saved.balanceXlm || "50.00",
-        balanceUsdc: saved.balanceUsdc || "25.00",
+        balanceXlm: saved.balanceXlm || "500.00",
+        balanceUsdc: saved.balanceUsdc || "1000.00",
         agentGranted: saved.agentGranted ?? true,
         usdcAgentGranted: saved.usdcAgentGranted ?? true,
         activeChannelId:
@@ -534,10 +535,10 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       ]);
 
       setBusyStep(
-        "Acquiring 25 real Circle Testnet USDC via native Stellar SDEX liquidity..."
+        "Acquiring 1,000 real Circle Testnet USDC via native Stellar SDEX liquidity..."
       );
       await Promise.all([
-        acquireTestnetUsdcViaDex(feePayer, "25"),
+        acquireTestnetUsdcViaDex(feePayer, "1000", "2500"),
         ensureUsdcTrustline(payee),
       ]);
 
@@ -566,7 +567,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       });
 
       setBusyStep(
-        "Funding vault with 50 XLM & 25 real Circle Testnet USDC..."
+        "Funding vault with 500 XLM & 1,000 real Circle Testnet USDC (~$1,055)..."
       );
       const feePayerScVal = xdr.ScVal.scvAddress(
         xdr.ScAddress.scAddressTypeAccount(
@@ -579,11 +580,11 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         [
           feePayerScVal,
           nativeToScVal(deployed.contractId, { type: "address" }),
-          nativeToScVal(500_000_000n, { type: "i128" }),
+          nativeToScVal(5_000_000_000n, { type: "i128" }),
         ],
         feePayer
       );
-      recordTx("Fund Vault (50 XLM)", fundRes.hash, fundRes.sponsoredBy);
+      recordTx("Fund Vault (500 XLM)", fundRes.hash, fundRes.sponsoredBy);
 
       const fundUsdcRes = await client.invoke(
         USDC_SAC,
@@ -591,12 +592,12 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         [
           feePayerScVal,
           nativeToScVal(deployed.contractId, { type: "address" }),
-          nativeToScVal(250_000_000n, { type: "i128" }),
+          nativeToScVal(10_000_000_000n, { type: "i128" }),
         ],
         feePayer
       );
       recordTx(
-        "Fund Vault (25.00 Circle USDC)",
+        "Fund Vault (1,000.00 Circle USDC)",
         fundUsdcRes.hash,
         fundUsdcRes.sponsoredBy
       );
@@ -720,6 +721,97 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
       setSession(created);
       setMissions((m) => ({ ...m, vaultDeployed: true }));
       return created;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastError(msg);
+      throw err;
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function topUpLiveVault(
+    usdcAmount = "1000",
+    xlmAmount = "500"
+  ): Promise<string> {
+    if (!session) throw new Error("Deploy a live Testnet vault first.");
+    setLastError(null);
+    try {
+      const usdcStroops = BigInt(Math.round(Number(usdcAmount) * 1e7));
+      const xlmStroops = BigInt(Math.round(Number(xlmAmount) * 1e7));
+      if (usdcStroops <= 0n && xlmStroops <= 0n) {
+        throw new Error("Top-up amount must be greater than zero.");
+      }
+
+      setBusyStep(
+        "Funding Testnet faucet account via Friendbot...",
+        "topup"
+      );
+      const funder = Keypair.random();
+      await fundFriendbot(funder.publicKey());
+
+      const funderScVal = xdr.ScVal.scvAddress(
+        xdr.ScAddress.scAddressTypeAccount(
+          xdr.PublicKey.publicKeyTypeEd25519(funder.rawPublicKey())
+        )
+      );
+
+      let lastHash = "";
+      if (usdcStroops > 0n) {
+        const maxXlmIn = String(Math.max(250, Math.ceil(Number(usdcAmount) * 2.5)));
+        setBusyStep(
+          `Swapping XLM → ${Number(usdcAmount).toLocaleString("en-US")} real Circle Testnet USDC via SDEX...`,
+          "topup"
+        );
+        await acquireTestnetUsdcViaDex(funder, usdcAmount, maxXlmIn);
+
+        setBusyStep(
+          `Transferring ${Number(usdcAmount).toLocaleString("en-US")}.00 USDC into vault...`,
+          "topup"
+        );
+        const usdcRes = await session.client.invoke(
+          session.usdcSac,
+          "transfer",
+          [
+            funderScVal,
+            nativeToScVal(session.accountContractId, { type: "address" }),
+            nativeToScVal(usdcStroops, { type: "i128" }),
+          ],
+          funder
+        );
+        lastHash = usdcRes.hash;
+        recordTx(
+          `Top Up Vault (+${Number(usdcAmount).toLocaleString("en-US")}.00 Circle USDC)`,
+          usdcRes.hash,
+          usdcRes.sponsoredBy
+        );
+      }
+
+      if (xlmStroops > 0n) {
+        setBusyStep(
+          `Transferring ${Number(xlmAmount).toLocaleString("en-US")}.00 XLM into vault...`,
+          "topup"
+        );
+        const xlmRes = await session.client.invoke(
+          session.xlmSac,
+          "transfer",
+          [
+            funderScVal,
+            nativeToScVal(session.accountContractId, { type: "address" }),
+            nativeToScVal(xlmStroops, { type: "i128" }),
+          ],
+          funder
+        );
+        lastHash = xlmRes.hash;
+        recordTx(
+          `Top Up Vault (+${Number(xlmAmount).toLocaleString("en-US")} XLM)`,
+          xlmRes.hash,
+          xlmRes.sponsoredBy
+        );
+      }
+
+      await refreshBalance(session);
+      return lastHash;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setLastError(msg);
@@ -1705,6 +1797,7 @@ export const SandboxProvider: React.FC<{ children: React.ReactNode }> = ({
         paidInvoices,
         missions,
         provisionLiveVault,
+        topUpLiveVault,
         resetLiveVault,
         refreshBalance,
         registerPasskeyOnChain,

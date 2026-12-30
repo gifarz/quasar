@@ -72,8 +72,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     session?.accountContractId ||
     deployment?.contracts.quasarAccount ||
     REFERENCE_VAULT;
-  const displayUsdc = session ? session.balanceUsdc : "50.00";
-  const displayXlm = session ? session.balanceXlm : "46.50";
+  const displayUsdc = Number(session ? session.balanceUsdc : "50.00").toLocaleString(
+    "en-US",
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+  );
+  const displayXlm = Number(session ? session.balanceXlm : "46.50").toLocaleString(
+    "en-US",
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+  );
 
   async function handleQuickSync() {
     if (!session) {

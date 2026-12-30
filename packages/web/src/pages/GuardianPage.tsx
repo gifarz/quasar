@@ -84,7 +84,12 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({ deployment }) => {
   // Unified KPI calculations
   const usdcNum = session ? Number(session.balanceUsdc) : 50.0;
   const xlmNum = session ? Number(session.balanceXlm) : 46.5;
-  const estUsdTotal = (usdcNum + xlmNum * 0.115).toFixed(2);
+  const fmtMoney = (n: number) =>
+    n.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  const estUsdTotal = fmtMoney(usdcNum + xlmNum * 0.115);
 
   const usdSpent = activeState
     ? Number(activeState.operatorUsdWindow.spent) / 1e7
@@ -195,7 +200,7 @@ export const GuardianPage: React.FC<GuardianPageProps> = ({ deployment }) => {
           </div>
           <div className="kpi-value">${estUsdTotal}</div>
           <div className="kpi-sub">
-            {usdcNum.toFixed(2)} USDC · {xlmNum.toFixed(2)} XLM
+            {fmtMoney(usdcNum)} USDC · {fmtMoney(xlmNum)} XLM
           </div>
         </div>
 

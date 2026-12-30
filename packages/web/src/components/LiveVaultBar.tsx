@@ -36,6 +36,7 @@ export const LiveVaultBar: React.FC<{
     clearError,
     txHistory,
     provisionLiveVault,
+    topUpLiveVault,
     resetLiveVault,
     refreshBalance,
   } = useSandbox();
@@ -71,8 +72,20 @@ export const LiveVaultBar: React.FC<{
           </strong>
           {session ? (
             <>
-              <span className="badge green">{session.balanceUsdc} USDC</span>
-              <span className="badge green">{session.balanceXlm} XLM</span>
+              <span className="badge green">
+                {Number(session.balanceUsdc).toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}{" "}
+                USDC
+              </span>
+              <span className="badge green">
+                {Number(session.balanceXlm).toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}{" "}
+                XLM
+              </span>
               <span
                 className={`badge ${session.agentGranted ? "green" : "red"}`}
               >
@@ -91,7 +104,7 @@ export const LiveVaultBar: React.FC<{
             </>
           ) : (
             <span className="mono" style={{ color: "var(--subtle)", fontSize: "0.75rem" }}>
-              50 XLM + 25 Circle USDC · Gasless Fee-Bump
+              500 XLM + 1,000 Circle USDC (~$1,055) · Gasless Fee-Bump
             </span>
           )}
         </div>
@@ -164,6 +177,26 @@ export const LiveVaultBar: React.FC<{
                 {session.accountContractId.slice(0, 6)}…
                 {session.accountContractId.slice(-5)} <ExternalLink size={12} />
               </a>
+              <button
+                className="preset-chip"
+                disabled={Boolean(busyStep)}
+                onClick={() => topUpLiveVault("1000", "500").catch(() => {})}
+                title="Add +1,000.00 real Circle Testnet USDC and +500 XLM (~$1,055) via Friendbot + SDEX"
+                style={{
+                  borderColor: "rgba(56,189,248,0.45)",
+                  color: "#7dd3fc",
+                  background: "rgba(56,189,248,0.1)",
+                }}
+              >
+                {busyAction === "topup" ? (
+                  <Loader2 size={12} className="spin" />
+                ) : (
+                  <Plus size={12} />
+                )}
+                {busyAction === "topup"
+                  ? `Topping Up… ${elapsedSec.toFixed(1)}s`
+                  : "$1k Top Up"}
+              </button>
               <button
                 className="preset-chip"
                 onClick={() => {
