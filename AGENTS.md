@@ -1,58 +1,47 @@
-# AGENTS.md — Quasar Verification & Run Guide
+# AGENTS.md — Quasar verification & run guide
 
-This repository contains **Quasar**, a post-quantum (`ML-DSA-65`) smart treasury, RP-bound WebAuthn Passkey + Protocol 27 delegated account vault, live Reflector SEP-40 USD policy guard, Emergency Freeze circuit breaker, CAP-0084 `W...` invoice reconciler, Cloudflare KV-backed HTTP 402 MPP channel server, gasless Fee-Bump sponsor, and repo-local AI Agent MCP server built for **Stellar Hacks: Full Orbit (Protocol 30 "Bell")**.
+Quasar is a Stellar Protocol 30 smart account (`QuasarAccount::__check_auth`) that enforces an agent spend firewall: a post-quantum **ML-DSA-65 Guardian** root over **passkey / Protocol 27 delegate / Ed25519 operators** and **scoped AI-agent keys**, with live **Reflector SEP-40 USD caps** inside authentication, **CAP-0084 `W…` invoice de-muxing**, an escrow payment channel (`QuasarChannel` v2), an HTTP 402 edge server with Cloudflare KV replay protection, a Testnet gasless fee-bump sponsor, and a local MCP server. Built for **Stellar Hacks: Full Orbit**.
 
-## Required Toolchain
+Start with [README.md](README.md); deep detail lives in [docs/EVIDENCE.md](docs/EVIDENCE.md), [docs/DESIGN.md](docs/DESIGN.md), [docs/LIMITS.md](docs/LIMITS.md), and the machine-readable [docs/PROOF.json](docs/PROOF.json).
+
+## Toolchain
 - Rust + `wasm32v1-none` target (`rustup target add wasm32v1-none`)
-- Stellar CLI `30.0.1` (`stellar --version`)
+- Stellar CLI `30.0.1`
 - Node.js `>= 22.12` + npm
 
-## Quick Verification Commands
+## Verify (no keys, no new transactions)
+```bash
+npm install
+npm run verify:proofs           # 22 checks: 3 contracts + WASM hashes, vault state, W… #42, 17 txs → expect "22 passed, 0 failed"
+npm run verify:proofs:export    # same, and regenerates docs/PROOF.json
+cargo test --workspace          # 65/65: 46 quasar-account + 19 quasar-channel (35 adversarial, proptest fuzzers)
+stellar contract build --optimize   # must print the deployed hashes: e0db7eb2… (quasar_account.wasm, 34,792 B) and 0b15c9f4… (quasar_channel.wasm, 7,748 B)
+```
+CI (`.github/workflows/ci.yml`) runs the 65 tests, rebuilds the WASM and fails if the hashes differ from `deployments/testnet.json`. `testnet-verify.yml` runs `verify:proofs`, `test:mpp` and `test:mcp` against live Testnet RPC on push and every 12 hours.
 
-0. **Read-only verification of submitted v3 Testnet proofs** (zero secrets, zero new transactions — confirms all 3 contracts, exact WASM hashes, live Reflector SEP-40 state, `W...` invoice #42, and all 17 Testnet transactions):
-   ```bash
-   npm install
-   npm run verify:proofs
-   ```
+## Edge services & typecheck
+```bash
+npm run typecheck          # sdk, mcp and web workspaces
+npm run test:mpp:offline   # offline crypto, allowlist, mode-downgrade and MPP_KV binding checks (3/3)
+npm run test:mpp           # full suite incl. live Testnet RPC escrow and sponsor cap checks
+npm run test:mcp           # repo-local MCP server against Testnet RPC
+```
 
-1. **Run all Soroban contract unit, adversarial security & `proptest` fuzz tests** (`65 / 65` passing — `46` in `quasar-account` + `19` in `quasar-channel`):
-   ```bash
-   cargo test --workspace
-   ```
+## Live end-to-end proof (creates fresh Testnet contracts via friendbot)
+```bash
+npm run demo               # 10-step / 17-tx proof; writes deployments/testnet.json and packages/web/public/testnet.json
+npm run web                # local app + /api/mpp + /api/sponsor on http://localhost:5173
+```
 
-2. **Build optimized Protocol 30 WASM binaries**:
-   ```bash
-   stellar contract build --optimize
-   ```
-   Outputs:
-   - `target/wasm32v1-none/release/quasar_account.wasm` (`34,792 B`)
-   - `target/wasm32v1-none/release/quasar_channel.wasm` (`7,748 B`)
+## Repository layout
+- `contracts/quasar-account/` — custom account: ML-DSA-65 Guardian, passkey + P27 delegate + Ed25519 operators, SEP-40 USD guard, freeze/unfreeze, agent firewall, `W…` de-mux.
+- `contracts/quasar-channel/` — escrow channel: network-bound cumulative Ed25519 vouchers, partial claims, close/refund, expiry reclaim.
+- `packages/sdk/` — TypeScript SDK (`@quasar/sdk`, private): ML-DSA-65, passkeys, P27, SEP-40, fee-bump sponsor, vault inspector, `withQuasarMpp`.
+- `packages/mcp/` — local stdio MCP server (`@quasar/mcp`, private) for Claude/Cursor/Antigravity.
+- `packages/web/` — Vite + React app and Cloudflare edge worker (`public/_worker.js`: `/api/mpp`, `/api/sponsor`).
+- `scripts/` — `verify-proofs.ts`, `demo-e2e.ts`, `verify-mpp.ts`, `judge-cut/` video pipeline.
+- `deployments/testnet.json` — public Testnet contract IDs, WASM hashes and 17 tx hashes.
+- `docs/` — EVIDENCE.md, DESIGN.md, LIMITS.md, PROOF.json, INDEPENDENT_REPRO.md, DORAHACKS_SUBMISSION.md.
 
-3. **Typecheck all workspaces & verify HTTP 402 / KV / Fee-Bump / MCP services**:
-   ```bash
-   npm run typecheck
-   npm run test:mpp:offline
-   npm run test:mpp
-   npm run test:mcp
-   ```
-
-4. **Run the live Stellar Testnet end-to-end proof** (deploys fresh v3 contracts, binds live Reflector SEP-40 oracle, executes all 10 steps / 17 live transactions including RP-bound Passkey, P27 Delegate, CAP-0084 `W...` reconciliation, channel stream + close, emergency `freeze`/`unfreeze`, and kill switch):
-   ```bash
-   npm run demo
-   ```
-   Writes public contract IDs and verified transaction hashes (zero secrets) to `deployments/testnet.json` and `packages/web/public/testnet.json`.
-
-5. **Run the Live Web App + HTTP 402 MPP (`/api/mpp`) + Gasless Relayer (`/api/sponsor`)**:
-   ```bash
-   npm run web
-   ```
-   Opens on `http://localhost:5173`. Production build check: `npm run build:web`.
-
-## Repository Layout
-- `contracts/quasar-account/` — Soroban custom account (`__check_auth`) with ML-DSA-65 Guardian, RP-bound Passkey/P27/Ed25519 Operator, SEP-40 USD guard, Emergency Freeze, and scoped Agent firewall (`W...` muxed-aware).
-- `contracts/quasar-channel/` — Unidirectional payment channel with network-bound cumulative Ed25519 commitments, partial claims, cooperative close + refund, and expiry reclaim.
-- `packages/sdk/` — TypeScript SDK (`@stellar/stellar-sdk@17.4.0`, `@noble/post-quantum@0.8.0`), Fee-Bump sponsor client, SEP-40 oracle config, and live on-chain vault inspector.
-- `packages/mcp/` — Repo-local stdio JSON-RPC 2.0 Model Context Protocol server (`private: true`) exposing bounded agent treasury tools to Claude, Cursor, and Antigravity.
-- `packages/web/` — Interactive Vite + React dashboard + Cloudflare Edge Worker (`/api/mpp` on-chain RPC escrow + Cloudflare KV `MPP_KV`, `/api/sponsor` gasless Fee-Bump relayer).
-- `scripts/demo-e2e.ts`, `scripts/verify-proofs.ts` & `scripts/verify-mpp.ts` — Automated Stellar Testnet & edge service verification harnesses.
-- `deployments/testnet.json` — Latest verified v3 Testnet contract IDs & 17 transaction hashes.
+## Honest scope
+Testnet only; no external audit; single-key Guardian without timelock/threshold; operator/agent tiers are classical keys under a post-quantum root; browser demo keys live in `localStorage`; `/api/sponsor` and KV replay are Testnet-grade; packages are not on npm; no external users or pilots yet. Details in [docs/LIMITS.md](docs/LIMITS.md).

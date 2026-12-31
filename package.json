@@ -16,6 +16,7 @@
     "build:contracts": "stellar contract build --optimize",
     "demo": "npx tsx scripts/demo-e2e.ts",
     "verify:proofs": "npx tsx scripts/verify-proofs.ts",
+    "verify:proofs:export": "npx tsx scripts/verify-proofs.ts --write-proof",
     "web": "node ./node_modules/vite/bin/vite.js packages/web",
     "build:web": "node ./node_modules/vite/bin/vite.js build packages/web",
     "typecheck": "npx tsc -p packages/sdk/tsconfig.json --noEmit && npx tsc -p packages/mcp/tsconfig.json --noEmit && npx tsc -p packages/web/tsconfig.json --noEmit",

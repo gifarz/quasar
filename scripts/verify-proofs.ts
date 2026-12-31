@@ -84,6 +84,7 @@ async function fetchContractWasmHash(server: rpc.Server, contractId: string): Pr
 }
 
 async function main() {
+  const writeProof = process.argv.includes("--write-proof");
   const manifestPath = path.resolve("deployments/testnet.json");
   const m: Manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const server = new rpc.Server(m.rpcUrl || RPC_URL);
@@ -91,6 +92,7 @@ async function main() {
   console.log("=== Quasar Read-Only Stellar Testnet Proof Verifier ===");
   let passed = 0;
   let failed = 0;
+  const checks: { id: string; ok: boolean; detail?: string }[] = [];
 
   // 1. Verify contract instances & exact WASM hashes
   const contractChecks: [string, string, string | null][] = [
@@ -105,13 +107,16 @@ async function main() {
       if (expectedHash && actualHash !== expectedHash) {
         console.log(`  FAIL  ${label} (${id}) wasm mismatch: got ${actualHash}, expected ${expectedHash}`);
         failed++;
+        checks.push({ id: `contract.${label}`, ok: false, detail: `wasm mismatch: got ${actualHash}, expected ${expectedHash}` });
       } else {
         console.log(`  PASS  ${label} (${id}) wasm=${actualHash.slice(0, 12)}...${actualHash.slice(-6)}`);
         passed++;
+        checks.push({ id: `contract.${label}`, ok: true, detail: `on-chain wasm hash ${actualHash}` });
       }
     } catch (e) {
       console.log(`  FAIL  ${label} (${id}): ${e instanceof Error ? e.message : String(e)}`);
       failed++;
+      checks.push({ id: `contract.${label}`, ok: false, detail: e instanceof Error ? e.message : String(e) });
     }
   }
 
@@ -137,9 +142,15 @@ async function main() {
       `  PASS  ML-DSA-65 guardian=${state.guardianBytes}B, frozen=${state.isFrozen}, oracle=${state.oracle ? state.oracle.oracle.slice(0, 12) + "..." : "none"}, opUsdSpent=$${(Number(state.operatorUsdWindow.spent) / 1e7).toFixed(4)}`
     );
     passed++;
+    checks.push({
+      id: "vault.liveState",
+      ok: true,
+      detail: `guardian=${state.guardianBytes}B frozen=${state.isFrozen} oracle=${state.oracle ? state.oracle.oracle : "none"}`,
+    });
   } catch (e) {
     console.log(`  FAIL  vaultState: ${e instanceof Error ? e.message : String(e)}`);
     failed++;
+    checks.push({ id: "vault.liveState", ok: false, detail: e instanceof Error ? e.message : String(e) });
   }
 
   // 3. Verify CAP-0084 W... invoice StrKey round-trip
@@ -157,9 +168,15 @@ async function main() {
       `  PASS  ${m.muxedExample.invoice42.slice(0, 16)}... -> ${decodedBase.slice(0, 12)}... (virtualId=#${decodedId}, ledger=${m.muxedExample.reconciledLedger})`
     );
     passed++;
+    checks.push({
+      id: "invoice.cap0084",
+      ok: true,
+      detail: `${m.muxedExample.invoice42} -> ${decodedBase} #${decodedId} (reconciled ledger ${m.muxedExample.reconciledLedger})`,
+    });
   } catch (e) {
     console.log(`  FAIL  muxedExample: ${e instanceof Error ? e.message : String(e)}`);
     failed++;
+    checks.push({ id: "invoice.cap0084", ok: false, detail: e instanceof Error ? e.message : String(e) });
   }
 
   // 4. Verify all transaction hashes on Horizon Testnet
@@ -177,9 +194,11 @@ async function main() {
       }
       console.log(`  PASS  ${name.padEnd(28)} ${hash.slice(0, 10)}...${hash.slice(-6)}  (ledger #${tx.ledger})`);
       passed++;
+      checks.push({ id: `tx.${name}`, ok: true, detail: `hash=${hash} ledger=${tx.ledger} successful=true` });
     } catch (e) {
       console.log(`  FAIL  ${name.padEnd(28)} ${hash.slice(0, 10)}...  (${e instanceof Error ? e.message : String(e)})`);
       failed++;
+      checks.push({ id: `tx.${name}`, ok: false, detail: `${hash} ${e instanceof Error ? e.message : String(e)}` });
     }
   }
 
@@ -188,6 +207,30 @@ async function main() {
     fail(`${failed} proof check(s) failed`);
   }
   console.log("PASS: All submitted Quasar Testnet proofs verified on-chain.");
+
+  if (writeProof) {
+    const proofPath = path.resolve("docs/PROOF.json");
+    const proof = {
+      schema: "quasar-proof-v1",
+      generatedAt: new Date().toISOString(),
+      command: "npm run verify:proofs:export",
+      network: m.network,
+      manifest: "deployments/testnet.json",
+      summary: { passed, failed, readOnly: true, transactionsSent: 0 },
+      contracts: {
+        quasarAccount: { id: m.contracts.quasarAccount, wasmHash: m.wasmHashes.quasarAccount },
+        quasarChannel: { id: m.contracts.quasarChannel, wasmHash: m.wasmHashes.quasarChannel },
+        vendorContract: { id: m.contracts.vendorContract },
+        reflectorOracle: m.contracts.reflectorOracle ?? null,
+        xlmSac: m.contracts.xlmSac,
+      },
+      muxedExample: m.muxedExample,
+      transactions: m.transactions,
+      checks,
+    };
+    fs.writeFileSync(proofPath, JSON.stringify(proof, null, 2) + "\n");
+    console.log(`Wrote ${proofPath} (${passed} passing checks).`);
+  }
 }
 
 main().catch((e) => fail(String(e)));

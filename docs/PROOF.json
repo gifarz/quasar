@@ -1,0 +1,166 @@
+{
+  "schema": "quasar-proof-v1",
+  "generatedAt": "2026-12-31T03:09:08.388Z",
+  "command": "npm run verify:proofs:export",
+  "network": "testnet",
+  "manifest": "deployments/testnet.json",
+  "summary": {
+    "passed": 22,
+    "failed": 0,
+    "readOnly": true,
+    "transactionsSent": 0
+  },
+  "contracts": {
+    "quasarAccount": {
+      "id": "CDND5M3GKDYZCCCYS7NTGGPP5PTAIPXGL5BNJLYQY5CO4B7KV6BDCXRD",
+      "wasmHash": "e0db7eb29c53b21fdc2fec66d470156a29b49eeda77de1fe40f7e3691a7d3f9e"
+    },
+    "quasarChannel": {
+      "id": "CB7FAKHHYCCOV27BEPIB6ZHL25HP25R5S6P4H3T6FDGUG3XGJOTSASFM",
+      "wasmHash": "0b15c9f45602ce6af6aa43f6d103a150e6e8bb8cedc53d077f9e6bb291a4fc69"
+    },
+    "vendorContract": {
+      "id": "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD"
+    },
+    "reflectorOracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    "xlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+  },
+  "muxedExample": {
+    "invoice42": "WAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7OAAAAAAAAAAAFLQ4Y",
+    "baseContract": "CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD",
+    "virtualId": "42",
+    "reconciledLedger": 6447695,
+    "reconciledAmountStroops": "5000000"
+  },
+  "transactions": {
+    "fundTreasury": "216aacb692b50a89fcb74f497f0d1866ef54c08d112e9add4e861ef07babc242",
+    "setChannelMlDsa65": "3d3c57bd67d2de2d4ef24b1253bbe3d3cf868f0c66f6bf77cc642aed960303b3",
+    "setOperatorLimitMlDsa65": "c2dd8b5b43337c0dcc6682cb94f91cd3dd28f849b9fdea809c964f5f8e5b660a",
+    "setOracleReflectorSep40MlDsa65": "a7b54a13082ee36f950e82725fefd95b36aa6453c09566abbe7dcdc615ba1004",
+    "setOperatorUsdCapMlDsa65": "9a8b317dd8cbcd1da84ef6f955b1f168870b2bef7fcf5803442b2c772ebe89cb",
+    "setPasskeyRpBoundMlDsa65": "184cda4316e3791994b4a618514880246adfb7cbd76b868a92a1454ed92fc2b3",
+    "setDelegateP27MlDsa65": "37931e3c2f6989c4cb14f6ce3000412af3df3ae751ed5b8075f8ae0d750e8fd9",
+    "grantAgentMlDsa65": "bc6df2b646ab7761fc9ff95996160965ad94d127a442e0d4b5be44fbbe7644bb",
+    "setAgentUsdCapMlDsa65": "02eb785681d2431f6429a1cfa432c2103fd89a8ca658ec6a00c3c9ff1a456334",
+    "webauthnPasskeyPayment": "5ec92dd143884c59075ac96cb7ac4760ea313990b27c05400030255a479788d4",
+    "protocol27DelegatedPayment": "2c5d3eb0e21fc331c87c126f243ab4410b8928b4c73a2567ad4d0ef3f40beb18",
+    "agentMuxedPayment": "9e1d11265467a4b9ee2e17ff0b87e5582228dade620c1ea2c65a2472ea970cac",
+    "channelOpen": "f545bdb6e9f55809698e9f22c3c1f1819be703d69b3eeffe213e81f231f404b6",
+    "channelClose": "c81216db628027393d190230b0869770bdad5b1cf67ea19b33f8237de94ac435",
+    "operatorEmergencyFreeze": "0fc72ea1733d62357541e6098a6ae7af0a16d26d3b65968c1f7377ee29599e4a",
+    "guardianMlDsa65Unfreeze": "4004022b2013c6d00d3ba8e83a1499bfc4fe181ea57c18c90a1baca7c6f8b82d",
+    "operatorKillSwitch": "e411eaee0521438efdf1a872d3d623a51cc2203dcc65df8a74f414297a38a4f9"
+  },
+  "checks": [
+    {
+      "id": "contract.quasarAccount",
+      "ok": true,
+      "detail": "on-chain wasm hash e0db7eb29c53b21fdc2fec66d470156a29b49eeda77de1fe40f7e3691a7d3f9e"
+    },
+    {
+      "id": "contract.quasarChannel",
+      "ok": true,
+      "detail": "on-chain wasm hash 0b15c9f45602ce6af6aa43f6d103a150e6e8bb8cedc53d077f9e6bb291a4fc69"
+    },
+    {
+      "id": "contract.vendorContract",
+      "ok": true,
+      "detail": "on-chain wasm hash 0b15c9f45602ce6af6aa43f6d103a150e6e8bb8cedc53d077f9e6bb291a4fc69"
+    },
+    {
+      "id": "vault.liveState",
+      "ok": true,
+      "detail": "guardian=1952B frozen=false oracle=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63"
+    },
+    {
+      "id": "invoice.cap0084",
+      "ok": true,
+      "detail": "WAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7OAAAAAAAAAAAFLQ4Y -> CAZG2LQ5XFMA6DFLXZ6AMKH34B4UK2RVURHN6BASMB5U6ELIFCY7PJXD #42 (reconciled ledger 6447695)"
+    },
+    {
+      "id": "tx.fundTreasury",
+      "ok": true,
+      "detail": "hash=216aacb692b50a89fcb74f497f0d1866ef54c08d112e9add4e861ef07babc242 ledger=6447682 successful=true"
+    },
+    {
+      "id": "tx.setChannelMlDsa65",
+      "ok": true,
+      "detail": "hash=3d3c57bd67d2de2d4ef24b1253bbe3d3cf868f0c66f6bf77cc642aed960303b3 ledger=6447683 successful=true"
+    },
+    {
+      "id": "tx.setOperatorLimitMlDsa65",
+      "ok": true,
+      "detail": "hash=c2dd8b5b43337c0dcc6682cb94f91cd3dd28f849b9fdea809c964f5f8e5b660a ledger=6447685 successful=true"
+    },
+    {
+      "id": "tx.setOracleReflectorSep40MlDsa65",
+      "ok": true,
+      "detail": "hash=a7b54a13082ee36f950e82725fefd95b36aa6453c09566abbe7dcdc615ba1004 ledger=6447686 successful=true"
+    },
+    {
+      "id": "tx.setOperatorUsdCapMlDsa65",
+      "ok": true,
+      "detail": "hash=9a8b317dd8cbcd1da84ef6f955b1f168870b2bef7fcf5803442b2c772ebe89cb ledger=6447688 successful=true"
+    },
+    {
+      "id": "tx.setPasskeyRpBoundMlDsa65",
+      "ok": true,
+      "detail": "hash=184cda4316e3791994b4a618514880246adfb7cbd76b868a92a1454ed92fc2b3 ledger=6447689 successful=true"
+    },
+    {
+      "id": "tx.setDelegateP27MlDsa65",
+      "ok": true,
+      "detail": "hash=37931e3c2f6989c4cb14f6ce3000412af3df3ae751ed5b8075f8ae0d750e8fd9 ledger=6447690 successful=true"
+    },
+    {
+      "id": "tx.grantAgentMlDsa65",
+      "ok": true,
+      "detail": "hash=bc6df2b646ab7761fc9ff95996160965ad94d127a442e0d4b5be44fbbe7644bb ledger=6447691 successful=true"
+    },
+    {
+      "id": "tx.setAgentUsdCapMlDsa65",
+      "ok": true,
+      "detail": "hash=02eb785681d2431f6429a1cfa432c2103fd89a8ca658ec6a00c3c9ff1a456334 ledger=6447692 successful=true"
+    },
+    {
+      "id": "tx.webauthnPasskeyPayment",
+      "ok": true,
+      "detail": "hash=5ec92dd143884c59075ac96cb7ac4760ea313990b27c05400030255a479788d4 ledger=6447693 successful=true"
+    },
+    {
+      "id": "tx.protocol27DelegatedPayment",
+      "ok": true,
+      "detail": "hash=2c5d3eb0e21fc331c87c126f243ab4410b8928b4c73a2567ad4d0ef3f40beb18 ledger=6447694 successful=true"
+    },
+    {
+      "id": "tx.agentMuxedPayment",
+      "ok": true,
+      "detail": "hash=9e1d11265467a4b9ee2e17ff0b87e5582228dade620c1ea2c65a2472ea970cac ledger=6447695 successful=true"
+    },
+    {
+      "id": "tx.channelOpen",
+      "ok": true,
+      "detail": "hash=f545bdb6e9f55809698e9f22c3c1f1819be703d69b3eeffe213e81f231f404b6 ledger=6447696 successful=true"
+    },
+    {
+      "id": "tx.channelClose",
+      "ok": true,
+      "detail": "hash=c81216db628027393d190230b0869770bdad5b1cf67ea19b33f8237de94ac435 ledger=6447697 successful=true"
+    },
+    {
+      "id": "tx.operatorEmergencyFreeze",
+      "ok": true,
+      "detail": "hash=0fc72ea1733d62357541e6098a6ae7af0a16d26d3b65968c1f7377ee29599e4a ledger=6447698 successful=true"
+    },
+    {
+      "id": "tx.guardianMlDsa65Unfreeze",
+      "ok": true,
+      "detail": "hash=4004022b2013c6d00d3ba8e83a1499bfc4fe181ea57c18c90a1baca7c6f8b82d ledger=6447700 successful=true"
+    },
+    {
+      "id": "tx.operatorKillSwitch",
+      "ok": true,
+      "detail": "hash=e411eaee0521438efdf1a872d3d623a51cc2203dcc65df8a74f414297a38a4f9 ledger=6447701 successful=true"
+    }
+  ]
+}

@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   contracts:
-    name: Rust Contracts, Security & Fuzz Tests (65/65)
+    name: Rust Contracts, Security/Fuzz (65/65) & Reproducible WASM
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +29,26 @@ jobs:
         run: cargo test --workspace
       - name: Build optimized Protocol 30 v3 WASM contracts
         run: stellar contract build --optimize
+      - name: Verify rebuilt WASM hashes equal the deployed contracts (deployments/testnet.json)
+        run: |
+          node - <<'NODE'
+          const fs = require("fs"), crypto = require("crypto");
+          const manifest = JSON.parse(fs.readFileSync("deployments/testnet.json", "utf8"));
+          const sha = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+          const checks = [
+            ["quasar_account.wasm", "quasarAccount"],
+            ["quasar_channel.wasm", "quasarChannel"],
+          ];
+          let ok = true;
+          for (const [file, key] of checks) {
+            const built = sha(`target/wasm32v1-none/release/${file}`);
+            const deployed = manifest.wasmHashes[key];
+            const pass = built === deployed;
+            ok = ok && pass;
+            console.log(`${pass ? "PASS" : "FAIL"}  ${key}: built=${built} deployed=${deployed}`);
+          }
+          if (!ok) process.exit(1);
+          NODE
 
   typescript-and-web:
     name: TypeScript, Edge Security & Web Build
