@@ -44,6 +44,7 @@ Covered adversarially in `contracts/quasar-account/src/test_attacks.rs` (35 test
 - Front-end supply-chain compromise of the hosted demo (usequasar.pages.dev); the contracts and `verify:proofs` do not depend on the front end.
 - The browser "live RPC attack lab" exercises the probe vault; the full 35-test adversarial matrix runs in `cargo test`, not all in the browser.
 - No formal verification (Kani, Coq, Lean) was performed on the Rust contracts; property coverage is `proptest` fuzzing plus the adversarial suite above.
+- WASM builds are not bit-identical across platforms: Rust 1.95.0 + Stellar CLI 30.0.1 on the build machine reproduced the deployed hashes, while GitHub's Ubuntu runner produced the same sizes but different digests. CI therefore checks on-chain WASM hashes against the manifest (`verify:proofs`) rather than enforcing a bit-exact rebuild gate.
 - Latency/throughput numbers in the video are illustrative, not benchmarks; the verifier makes no performance claims.
 
 ## Roadmap after the hackathon

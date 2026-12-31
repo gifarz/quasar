@@ -27,7 +27,7 @@ Quasar is a custom Soroban account (`C…`) whose `__check_auth` enforces a thre
 
 - `npm install && npm run verify:proofs` — read-only, no keys, no new transactions: **22/22 PASS** (3 deployed contracts + on-chain WASM hashes, live vault state, `W…` invoice #42, **17 Testnet transactions** on Horizon). Manifest: `deployments/testnet.json`.
 - `cargo test --workspace` — **65/65** (46 `quasar-account` + 19 `quasar-channel`), including 35 adversarial tests and `proptest` fuzzers.
-- `stellar contract build --optimize` — output SHA-256 **equals the on-chain WASM hashes** byte-for-byte (`e0db7eb2…`, `0b15c9f4…`); CI checks this on every push.
+- `stellar contract build --optimize` — builds `quasar_account.wasm` (34,792 B) and `quasar_channel.wasm` (7,748 B); with Rust 1.95.0 + Stellar CLI 30.0.1 this matched the deployed WASM hashes `e0db7eb2…` / `0b15c9f4…` on the build machine (on-chain hashes are checked by `verify:proofs` on every push).
 - `npm run demo` — re-runs the 10-step / 17-transaction Testnet proof from fresh contracts.
 - CI: https://github.com/gifarz/quasar/actions (`ci.yml` + live `testnet-verify.yml` on push and every 12h). Evidence and the full 17-tx table: `docs/EVIDENCE.md`; design: `docs/DESIGN.md`.
 

@@ -15,9 +15,9 @@ npm install
 npm run verify:proofs           # 22 checks: 3 contracts + WASM hashes, vault state, W… #42, 17 txs → expect "22 passed, 0 failed"
 npm run verify:proofs:export    # same, and regenerates docs/PROOF.json
 cargo test --workspace          # 65/65: 46 quasar-account + 19 quasar-channel (35 adversarial, proptest fuzzers)
-stellar contract build --optimize   # must print the deployed hashes: e0db7eb2… (quasar_account.wasm, 34,792 B) and 0b15c9f4… (quasar_channel.wasm, 7,748 B)
+stellar contract build --optimize   # Rust 1.95.0 + Stellar CLI 30.0.1: quasar_account.wasm 34,792 B (e0db7eb2…), quasar_channel.wasm 7,748 B (0b15c9f4…); matched the deployed hashes on the Windows build machine
 ```
-CI (`.github/workflows/ci.yml`) runs the 65 tests, rebuilds the WASM and fails if the hashes differ from `deployments/testnet.json`. `testnet-verify.yml` runs `verify:proofs`, `test:mpp` and `test:mcp` against live Testnet RPC on push and every 12 hours.
+CI (`.github/workflows/ci.yml`) runs the 65 tests, rebuilds the contracts and reports their sizes/hashes. Builds are not bit-identical across platforms (the Ubuntu runner hashes differently), so bit-equality is not enforced there; `testnet-verify.yml` instead runs `verify:proofs` (which checks on-chain WASM hashes against `deployments/testnet.json`), `test:mpp` and `test:mcp` against live Testnet RPC on push and every 12 hours.
 
 ## Edge services & typecheck
 ```bash

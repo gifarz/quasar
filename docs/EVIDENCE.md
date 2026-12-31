@@ -8,7 +8,7 @@ Everything below is reproducible from a clean clone without keys or new transact
 npm install
 npm run verify:proofs     # 22 checks: contracts, WASM hashes, vault state, W… invoice, 17 txs
 cargo test --workspace    # 65 tests: 46 quasar-account + 19 quasar-channel
-stellar contract build --optimize   # rebuilds the exact deployed WASM (hash-equal)
+stellar contract build --optimize   # builds the contracts (34,792 B and 7,748 B)
 ```
 
 | Check | Result (2026-12-31, local run; CI green) |
@@ -16,7 +16,7 @@ stellar contract build --optimize   # rebuilds the exact deployed WASM (hash-equ
 | `npm run verify:proofs` | **22 passed, 0 failed** (read-only, 0 txs sent) |
 | `cargo test --workspace` | **46 passed** (`quasar-account`) + **19 passed** (`quasar-channel`) = **65/65** |
 | `npm run test:mpp:offline` | 3/3 MPP + edge-security checks pass (HTTP 402, sandbox voucher, allowlist/kill-flag/KV binding) |
-| `stellar contract build --optimize` | `quasar_account.wasm` 34,792 B `e0db7eb2…3f9e`; `quasar_channel.wasm` 7,748 B `0b15c9f4…fc69` — equal to the on-chain WASM hashes |
+| `stellar contract build --optimize` | `quasar_account.wasm` 34,792 B `e0db7eb2…3f9e`; `quasar_channel.wasm` 7,748 B `0b15c9f4…fc69` — matched the deployed on-chain hashes on the build machine (see note below) |
 | Live app | [usequasar.pages.dev](https://usequasar.pages.dev) (HTTP 200); 4 live Soroban-RPC `__check_auth` attacks + 1 compliant control in ~1 s, no wallet |
 | Demo video | [2:46 on YouTube](https://www.youtube.com/watch?v=AVn-yBk2abI) |
 
@@ -81,7 +81,7 @@ Each transaction was verified with `tx.successful === true` on `horizon-testnet.
 | Agent cannot escape its grant (allowlist, token, batch, channel) | `agent_cannot_bypass_allowlist_using_unallowlisted_w_muxed_contract`, `agent_cannot_call_token_approve_or_burn_or_wrong_token`, `agent_cannot_smuggle_external_call_in_multi_context_batch`, `agent_cannot_exceed_window_via_multi_transfer_batch`, `agent_cannot_pass_negative_transfer_amount`, `agent_cannot_open_channel_on_unregistered_contract_or_with_wrong_key`, `agent_cannot_open_channel_with_raw_transfer_only_or_missing_deposit` |
 | Tier separation, rotation and input bounds | `operator_cannot_escalate_to_any_guardian_admin_method`, `operator_cannot_transfer_unconfigured_token_or_call_external`, `removed_operator_and_unknown_operator_rejected`, `signature_count_and_duplicate_signer_bounds_enforced`, `admin_input_validation_rejects_bad_limits_grants_and_oracle_configs`, `guardian_rotation_invalidates_old_ml_dsa_key`, `removed_protocol_27_delegate_rejected`, `passkey_registration_rejects_empty_key_id_or_empty_origin`, `ttl_extension_survives_ledger_jumps`, `fuzz_two_agents_isolation_and_window_bounds` |
 
-## Reproducible WASM
+## Rebuilding the WASM (and a caveat)
 
 `cargo test --workspace` and `stellar contract build --optimize` were run locally with Rust 1.95.0 and Stellar CLI 30.0.1 on 2026-12-31. The optimized outputs matched the deployed hashes exactly:
 
@@ -90,7 +90,7 @@ e0db7eb29c53b21fdc2fec66d470156a29b49eeda77de1fe40f7e3691a7d3f9e  34792  target/
 0b15c9f45602ce6af6aa43f6d103a150e6e8bb8cedc53d077f9e6bb291a4fc69   7748  target/wasm32v1-none/release/quasar_channel.wasm
 ```
 
-The CI workflow `.github/workflows/ci.yml` now repeats this build and fails if either hash differs from `deployments/testnet.json`. Together with `verify:proofs` (which compares the on-chain hash to the same manifest), this ties the deployed bytecode to this source tree without trusting the author.
+**Caveat — builds are not bit-identical across platforms.** GitHub's Ubuntu runner with Rust 1.95.0 produces the same optimized sizes (34,792 B / 7,748 B) but different SHA-256 digests (`8b66fc81…` / `77856eaf…`), even without embedded build paths; only the original Windows toolchain reproduced the deployed hashes. CI therefore builds the contracts from source but does not enforce bit-equality. What is enforced on every push and every 12 hours is `verify:proofs` in `testnet-verify.yml`, which checks that the **on-chain** WASM hash of each deployed contract equals the hash in `deployments/testnet.json` — i.e. the deployed bytecode is the code recorded in the manifest. To reproduce the exact deployed bytes yourself, use Rust 1.95.0 + Stellar CLI 30.0.1 and compare against the manifest.
 
 ## CI and live verification
 
